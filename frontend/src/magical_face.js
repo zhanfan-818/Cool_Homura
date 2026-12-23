@@ -854,7 +854,7 @@ void main(){
     float y=p.y-280.;
     float outer=70.65+.488*y+.0025*y*y;
     float innerEdge=80.6+.38*y+.0023*y*y-1.9*smoothstep(3.,39.,y);
-    float taper=smoothstep(243.,273.,p.y)*(1.-smoothstep(300.,328.,p.y));
+    float taper=smoothstep(243.,273.,p.y)*(1.-smoothstep(283.,312.,p.y));
     float distanceToTip=min(abs(p.x-outer),abs(p.x-innerEdge));
     float tail=1.-smoothstep(.37*taper,1.36*taper+.44,distanceToTip);
     vec3 tone=mix(vec3(.295,.224,.279),vec3(.417,.341,.401),smoothstep(254.,291.,p.y));
@@ -863,7 +863,7 @@ void main(){
     vec3 paint=original(vUv);
     float dye=smoothstep(.256,.354,paint.r)*(1.-smoothstep(.511,.608,paint.r));
     tone=mix(tone,paint,dye*.8);
-    col=mix(col,vec4(tone,1.),tail*taper*.92);
+    col=mix(col,vec4(tone,1.),tail*taper*.54);
   }
   float cheek=82.75+.16*(p.y-143.)+.0011*pow(abs(p.y-159.),2.);
   float smoothEdge=smoothstep(139.,151.,p.y)*(1.-smoothstep(180.,195.,p.y));
@@ -878,6 +878,14 @@ void main(){
     float loop=reach*(1.-smoothstep(119.,130.,p.y));
     vec4 fibre=texture2D(uPlate,(uSource.xy+p)/uPlateSize);
     col=mix(col,fibre,loop);
+    // Restore painted fibres and their narrow skin windows at the shared pinch.
+    // Only the moving hand supplies the actual fingers.
+    float window=smoothstep(10.,20.,p.x)*(1.-smoothstep(69.,79.,p.x))
+                *smoothstep(71.,105.,p.y)*(1.-smoothstep(224.,247.,p.y));
+    float hair=1.-smoothstep(.56,.73,fibre.r);
+    float thumb=smoothstep(55.,63.,p.x)*smoothstep(178.,188.,p.y);
+    col=mix(col,fibre,window*max(hair,thumb));
+
   }
   gl_FragColor=strandLight(col,-1.)*(1.-cut*smoothstep(limit-.7,limit+.7,p.x));
 }`,{...plateUniforms(detail,texture),uSampler:texture});
@@ -2166,6 +2174,10 @@ void main(){
     float edge=smoothstep(.46,.71,ref.r);
     float ink=smoothstep(.38,.53,ref.r)*smoothstep(.041,.071,ref.r-ref.g);
     c=mix(c,vec4(ref.rgb,1.)*max(edge,ink),mask);
+    // Keep fine contact shadows and finger outlines in the same moving frame.
+    float pinch=smoothstep(56.,70.,p.x)*(1.-smoothstep(118.,124.,p.x))
+               *smoothstep(8.,16.,p.y)*(1.-smoothstep(91.,111.,p.y));
+    c=mix(c,ref,pinch);
     float palm=smoothstep(68.,84.,p.y)*(1.-smoothstep(138.,156.,p.y));
     c.rgb=mix(c.rgb,ref.rgb*c.a,.70*palm*smoothstep(.69,.87,ref.r));
     float knuckle=smoothstep(5.,18.,p.x)*(1.-smoothstep(56.,68.,p.x));

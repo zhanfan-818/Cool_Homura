@@ -1473,8 +1473,9 @@ export function createMagicalRig(rawSpec) {
       const hdDeltaY = (headHd.y + paraDy) - hd.y;
 
       // Desired hand poise follows head roll smoothly before deriving wrist target
+      const fittedGrip = spec.byRole.get('sidelock_l')?.box.w === 148;
       const desiredHandRot = clamp(
-        headRot * 0.65 + (wristSp.x - elbowSp.x * 0.5) * 0.10 - (state.hairTossEnv || 0) * 0.10,
+        headRot * (fittedGrip ? .93 : .65) + (wristSp.x - elbowSp.x * 0.5) * 0.10 - (state.hairTossEnv || 0) * 0.10,
         -0.40,
         0.40
       );
@@ -1490,8 +1491,8 @@ export function createMagicalRig(rawSpec) {
       const springDx = clamp(armSp.x * 8.5 + (elbowSp.x - armSp.x * 0.5) * 4.5, -14, 14) * sc;
       const springDy = -b * 3.8 * sc + sighDrop * 0.65 - Math.abs(armSp.x) * 2.2 * sc;
 
-      const tgtHdX = hd.x + hdDeltaX * 0.76 + tossOutX + springDx;
-      const tgtHdY = hd.y + hdDeltaY * 0.76 + tossUpY + springDy;
+      const tgtHdX = hd.x + hdDeltaX * (fittedGrip ? .98 : .76) - (fittedGrip ? 9 * yawNormLocal * sc : 0) + tossOutX + springDx;
+      const tgtHdY = hd.y + hdDeltaY * (fittedGrip ? .98 : .76) + tossUpY + springDy;
       const tgtWrX = tgtHdX + rotWrOffsetX;
       const tgtWrY = tgtHdY + rotWrOffsetY;
 
@@ -1543,7 +1544,7 @@ export function createMagicalRig(rawSpec) {
       }
 
       // Graceful wrist/hand poise: blends temple-roll follow with forearm continuity
-      const wristFollow = headRot * 0.55 + forearmRot * 0.30;
+      const wristFollow = fittedGrip ? headRot * .93 : headRot * 0.55 + forearmRot * 0.30;
       const wristSpring = (wristSp.x - elbowSp.x * 0.5) * 0.10 - (state.hairTossEnv || 0) * 0.10;
       const handRot = isNeutral ? 0 : clamp(wristFollow + wristSpring, -0.36, 0.36);
       const handBone = {
@@ -1621,6 +1622,15 @@ export function createMagicalRig(rawSpec) {
     // 3) Apply hierarchical Head bone (translation + roll)
     evalBoneTransform(lx, ly, head, out);
     return out;
+  }
+
+  // One projection for both sides of the pinch. The hand resumes its IK
+  // trajectory below the knuckles so the wrist stays joined to the cuff.
+  function followPinch(rx, ry, x, y, out) {
+    transformHeadPoint(rx, ry, .122, .38, _p1);
+    const follow = .84 * (1 - smoothstep(256, 302, ry));
+    out.x = lerp(x, _p1.x, follow);
+    out.y = lerp(y, _p1.y, follow);
   }
 
   /**
@@ -1922,6 +1932,12 @@ export function createMagicalRig(rawSpec) {
             x += ((isLeft ? -1 : 1) * (b * 1.6 + toss * 5.5) * sc) * tipW;
             y += (-b * 1.4 - toss * 3.8) * sc * tipW;
           }
+          if (isLeft && box.x === 371 && box.w === 125) {
+            // Carry the pinch with the temple, releasing across the palm to the IK wrist.
+            followPinch(rx, ry, x, y, _p2);
+            x = _p2.x;
+            y = _p2.y;
+          }
           meshOut[i * 2] = x;
           meshOut[i * 2 + 1] = y;
         }
@@ -2162,9 +2178,10 @@ export function createMagicalRig(rawSpec) {
         let grip=0;
         if(isLeft && spec.armLMode==='raised_hair_tuck' && box.w===148){
           // Same hand transform in the pinch zone, with free roots and tips.
-          grip=smoothstep(64,130,ry-box.y)*(1-smoothstep(232,294,ry-box.y))
+          grip=smoothstep(30,106,ry-box.y)*(1-smoothstep(203,275,ry-box.y))
             *(1-smoothstep(56,80,rx-box.x));
           evalBoneTransform(rx,ry,armL.hand,_p2);
+          followPinch(rx, ry, _p2.x, _p2.y, _p2);
         }
         meshOut[i * 2] = lerp(_p0.x + swayX + wave,_p2.x,grip);
         meshOut[i * 2 + 1] = lerp(_p0.y + liftY,_p2.y,grip);
@@ -2653,4 +2670,3 @@ export function buildMagicalLayers(PIXI, spec, texturesById) {
   result.sort((a, b) => (a.z_order || 0) - (b.z_order || 0));
   return result;
 }
-

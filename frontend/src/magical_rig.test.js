@@ -1157,6 +1157,14 @@ test('Temple contact follows both real face meshes during opposing sway and head
     for (const yaw of [-25, 25]) for (const pitch of [-18, 18]) for (const roll of [-14, 14]) {
       rig.setPoseOverride({ freezeIdle: true, freezePhysics: true, yaw, pitch, roll, hairSway: -yaw / 25 });
       rig.update({}, { elapsedSec: 0, expression: 'neutral' }, 1 / 60);
+      if (art === 'magical_flip') {
+        for (const [x, y] of [[471, 204], [479, 224], [453, 255], [467, 270]]) {
+          const hair = sample('sidelock_l', x, y);
+          const hand = sample('hand_l', x, y);
+          const gap = Math.hypot(hair[0] - hand[0], hair[1] - hand[1]);
+          assert.ok(gap < 1, 'Finger and captured strand diverged by ' + gap);
+        }
+      }
       for (const [role, point] of [['sidelock_l', left], ['sidelock_r', right]]) {
         const hair = sample(role, ...point);
         const face = sample('head_base', ...point);
