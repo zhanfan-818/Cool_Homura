@@ -699,6 +699,21 @@ export function normalizeRigSpec(rawSpec) {
 // Layout Framing (Full-body & Half-body Portrait)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Start in the same pose as the loading image. Ease only ambient motion.
+// Blink, speech, expressions and explicit pose overrides stay responsive.
+export function easeMagicalEntrance(params, seconds) {
+  if (seconds >= .86) return params;
+  const weight = smoothstep(0, .86, seconds);
+  const posed = { ...params, ParamBreeze: weight };
+  for (const key of ['ParamAngleX', 'ParamAngleY', 'ParamAngleZ',
+    'ParamBodyAngleX', 'ParamBodyAngleY', 'ParamBodyAngleZ',
+    'ParamEyeBallX', 'ParamEyeBallY']) {
+    posed[key] = num(params[key], 0) * weight;
+  }
+  posed.ParamBreath = .5 + (num(params.ParamBreath, .5) - .5) * weight;
+  return posed;
+}
+
 export function magicalLayout(hostW, hostH, portrait, spec, cameraZoom) {
   const w = Math.max(1, num(hostW, 800));
   const h = Math.max(1, num(hostH, 800));
@@ -1070,7 +1085,7 @@ export function createMagicalRig(rawSpec) {
 
     const breezeAmp = ov && Number.isFinite(ov.breeze)
       ? clamp(ov.breeze, 0, 3)
-      : (freezeIdle || freezePhysics ? 0 : 1);
+      : (freezeIdle || freezePhysics ? 0 : clamp(num(p.ParamBreeze, 1), 0, 1));
 
     const hairSway = ov && Number.isFinite(ov.hairSway) ? clamp(ov.hairSway, -2, 2) : 0;
     const skirtSway = ov && Number.isFinite(ov.skirtSway) ? clamp(ov.skirtSway, -2, 2) : 0;
@@ -2414,6 +2429,7 @@ export function buildMagicalLayers(PIXI, spec, texturesById) {
     const role = def.role;
     const plate=texturesById.get('originalPlate');
     const detail=plate?{plate,rect:[x,y,w,h]}:null;
+    const tucked=spec.armLMode==='raised_hair_tuck' ? detail : null;
     let shader = null;
 
     if (role === 'head_base') {
@@ -2424,22 +2440,24 @@ export function buildMagicalLayers(PIXI, spec, texturesById) {
       shader = createBackLockShader(PIXI,texture);
     } else if (role==='backhair_c' && ((w===309 && h===582) || (w===359 && h===677))) {
       shader = createNapeShader(PIXI,texture,detail);
-    } else if (role==='backhair_l' && w===373 && h===544) {
+    } else if (role==='backhair_l' && ((w===373 && h===544) || (w===289 && h===746))) {
       shader = createRaisedHairShader(PIXI,texture);
     } else if (role==='sidelock_l' && texture.width===148 && texture.height===355) {
       shader = createTempleShader(PIXI,texture,false,detail);
     } else if (role==='sidelock_r' && texture.width===137 && texture.height===347) {
       shader = createTempleShader(PIXI,texture,true,detail);
     } else if (role==='upper_arm_l' && w===203 && h===175) {
-      shader = createTrimShader(PIXI,texture,detail);
+      shader = createTrimShader(PIXI,texture,tucked);
+    } else if (role==='forearm_l' && w===157 && h===242 && tucked) {
+      shader = createTrimShader(PIXI,texture,tucked);
     } else if (role==='capelet' && ((w===327 && h===163) || (w===391 && h===194))) {
       shader = createTrimShader(PIXI,texture,detail);
     } else if (['bow_knot','bow_l','bow_r'].includes(role) && [31,34,58,60,69,77].includes(w)) {
       shader = createBowShader(PIXI,texture,role,detail);
     } else if ((role==='ribbon_l'||role==='ribbon_r') && [99,113,51,58].includes(w)) {
-      shader = createRibbonShader(PIXI,texture,role==='ribbon_l',detail);
+      shader = createRibbonShader(PIXI,texture,role==='ribbon_l',tucked);
     } else if ((role==='sidelock_l' && w===159 && h===401)||(role==='sidelock_r' && w===149 && h===402)) {
-      shader = createTempleShader(PIXI,texture,role==='sidelock_r');
+      shader = createTempleShader(PIXI,texture,role==='sidelock_r',detail);
     } else if (role==='neck' || role==='torso_blouse') {
       shader = createCollarShader(PIXI,texture,role==='neck',detail);
     } else if (role === 'eye_white_l' || role === 'eye_white_r') {

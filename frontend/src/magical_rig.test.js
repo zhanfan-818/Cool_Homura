@@ -18,8 +18,60 @@ import {
   createMagicalRig,
   normalizeRigSpec,
   magicalLayout,
+  easeMagicalEntrance,
+  buildMagicalLayers,
   classifyMagicalLayer
 } from './magical_rig.js';
+
+test('First live frame is centred and fades into idle without delaying speech or blinking', () => {
+  const params = { ParamAngleX: -8, ParamAngleY: 5, ParamBodyAngleZ: 2, ParamEyeBallX: .6,
+    ParamBreath: 1, ParamEyeROpen: .4, ParamMouthOpenY: .18 };
+  const rest = easeMagicalEntrance(params, 0);
+  for (const key of ['ParamAngleX', 'ParamAngleY', 'ParamBodyAngleZ', 'ParamEyeBallX', 'ParamBreeze']) {
+    assert.ok(Math.abs(rest[key]) < 1e-6, key);
+  }
+  assert.equal(rest.ParamBreath, .5);
+  assert.equal(rest.ParamMouthOpenY, .18);
+  assert.equal(rest.ParamEyeROpen, .4);
+  for (const fps of [24, 30, 60, 120]) {
+    let last = 0;
+    for (let i = 0; i <= fps; i++) {
+      const { ParamAngleY } = easeMagicalEntrance(params, i / fps);
+      assert.ok(ParamAngleY >= last && ParamAngleY <= 5);
+      last = ParamAngleY;
+    }
+    assert.equal(last, 5);
+  }
+  assert.equal(easeMagicalEntrance(params, 1), params);
+});
+
+test('Both portraits sample their own native coordinates and tolerate a missing preview', () => {
+  const pixi = {
+    Shader: { from: (_v, _f, uniforms) => ({ uniforms }) },
+    Matrix: class { toArray() { return []; } }
+  };
+  for (const name of ['magical', 'magical_flip']) {
+    const url = new URL('../public/assets/live2d/Cool_Homura/' + name + '/rig_spec.json', import.meta.url);
+    const { spec } = createMagicalRig(JSON.parse(fs.readFileSync(url, 'utf8')));
+    const textures = new Map(spec.layers.map(({ id, box }) =>
+      [id, { valid: true, width: box.w, height: box.h }]));
+    const { width, height } = spec.canvas;
+    const plate = { valid: true, width, height };
+    for (const reference of [false, true]) {
+      if (reference) textures.set('originalPlate', plate);
+      const layers = buildMagicalLayers(pixi, spec, textures);
+      for (const role of ['head_base', 'iris_l', 'upper_lash_r', 'sidelock_l', 'backhair_c',
+        'torso_blouse', 'mouth_closed', 'hair_crown', 'bow_l']) {
+        const layer = layers.find(l => l.role === role);
+        const u = layer.shader.uniforms;
+        const { x, y, w, h } = spec.byRole.get(role).box;
+        assert.equal(u.uPlate, reference ? plate : layer.texture);
+        assert.deepEqual([...u.uPlateSize], reference ? [width, height] : [1, 1]);
+        assert.deepEqual([...u.uSource], reference ? [x, y, w, h] : [0, 0, 0, 0]);
+      }
+    }
+  }
+});
 
 function makeMockSpec() {
   const layers = [

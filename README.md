@@ -6,6 +6,10 @@
 
 ![本地演示实拍，左侧是撩发立绘，右侧是以普通路人身份发起的对话](docs/preview.png)
 
+**v1.1.0 立绘对照**　[撩发](docs/magical_flip-compare.png) · [站姿](docs/magical-compare.png)
+
+两张图从左到右依次是静态底图、上一版和当前版。对照时固定了视线、头部角度和镜头尺寸。实际运行时，眨眼、发梢摆动和说话口型仍由独立图层驱动。
+
 ## 第一次玩
 
 1. 安装 [Python](https://www.python.org/downloads/)（建议 3.11 或更新版本），Windows 安装时勾选将 Python 加入 PATH。

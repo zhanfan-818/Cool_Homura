@@ -1,6 +1,6 @@
 import { speechShape } from './speech_shape.js';
 import { duskParts, duskShader, projectDusk, duskLayout } from './dusk.js';
-import { createMagicalRig, buildMagicalLayers, magicalLayout } from './magical_rig.js';
+import { createMagicalRig, buildMagicalLayers, magicalLayout, easeMagicalEntrance } from './magical_rig.js';
 // stage.js — Live2D 舞台：动态加载 Cubism Core、动态 import pixi-live2d-display/cubism4、
 // 模型加载/超时/失败降级为静态预览、容器 resize、参数写入（仅使用锁定版本的内部 API）。
 import * as PIXI from 'pixi.js';
@@ -181,6 +181,7 @@ export function createStage(options) {
   let artMode = 'magical_flip';
   let magicalRig = null;
   let magicalLastSec = null;
+  let entranceStartSec = 0;
   let standaloneTickerFn = null;
   let poseOverride = null;
   let cameraZoom = null;
@@ -451,10 +452,13 @@ export function createStage(options) {
             await Promise.all(workers);
           };
           // Reuse the already displayed authoring plate for detail on moving layers.
-          const plateReady = name==='magical_flip' ? loadTexture(baseUrl+'preview_full.png',4500) : null;
+          const plateReady = loadTexture(baseUrl+'preview_full.png',4500);
           await loadBatch(defs, 0);
           const plate=await plateReady;
-          if(plate?.valid && plate.height===1800) texturesById.set('originalPlate',plate);
+          const {width, height} = nextMagical.spec.canvas;
+          if (plate?.valid && plate.width === width && plate.height === height) {
+            texturesById.set('originalPlate', plate);
+          }
           if (disposed) return false;
           // Retry any missing textures once before giving up, so slow public links never render partial layers
           const missing = defs.filter((def) => !texturesById.has(def.id));
@@ -462,7 +466,7 @@ export function createStage(options) {
             await loadBatch(missing, 1);
             if (disposed) return false;
           }
-          if (texturesById.size < defs.length) return false;
+          if (defs.some(def => !texturesById.has(def.id))) return false;
           const builtLayers = buildMagicalLayers(PIXI, nextMagical.spec, texturesById);
           if (!builtLayers.length) return false;
           rig = {
@@ -494,6 +498,7 @@ export function createStage(options) {
       artMode = name;
       magicalRig = next.magical || null;
       magicalLastSec = null;
+      entranceStartSec = controller.state.elapsedSec;
       if (magicalRig && poseOverride) {
         magicalRig.setPoseOverride(poseOverride);
       }
@@ -775,7 +780,10 @@ export function createStage(options) {
       const mergedParams = model
         ? Object.assign({}, params, { ParamMouthWidth: ctrlParams.ParamMouthWidth })
         : Object.assign({}, ctrlParams, { ParamEyeLOpen: eyeOpen, ParamEyeROpen: eyeOpen });
-      magicalRig.update(mergedParams, controller.state, dtSec);
+      const ambient = !poseOverride && !model && !controller.state.gesture &&
+        controller.state.expression === 'neutral';
+      const input = ambient ? easeMagicalEntrance(mergedParams, nowSec - entranceStartSec) : mergedParams;
+      magicalRig.update(input, controller.state, dtSec);
       for (let i = 0; i < fullbodyLayers.length; i++) {
         const layer = fullbodyLayers[i];
         layer.display.visible = true;

@@ -400,12 +400,35 @@ void main() {
 // coverage and the inner stroke, so neither can slide under skeletal motion.
 export const jawGuides = {
   '216x222': [[5,94],[13,129],[22,155],[30,171],[40,185],[58,200],[80,213],[94,220],[116,215],[143,207],[163,197],[176,185],[184,170],[192,147],[208,101]],
-  '227x259': [[3,115],[12,163],[19,189],[28,208],[41,220],[65,234],[88,246],[98,250],[118,243],[151,230],[175,216],[191,202],[203,183],[216,146],[225,112]]
+  '227x259': [[1,114],[8,162],[19,192],[27,208],[41,222],[65,236],[98,254],[117,248],[146,235],[171,222],[189,207],[196,181],[201,147],[205,112]]
 };
 
 // Clean the severed sleeve contour and cuff fragment behind the raised hand.
 // The separate windblown tip ends to the left of this native-texel mask.
 export function createRaisedHairShader(PIXI, texture) {
+  if (texture.width===289 && texture.height===746) {
+    return PIXI.Shader.from(MAGICAL_VERTEX_SHADER,`
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uSampler;
+void main(){
+  vec2 p=vUv*vec2(289.,746.);
+  vec4 c=texture2D(uSampler,vUv);
+  // Remove the sleeve and trim embedded in the standing rear lock.
+  // Leave the outer flyaway and transparent gaps intact.
+  float x=p.x+.535*(p.y-244.);
+  float zone=smoothstep(199.,204.,x)*(1.-smoothstep(218.,226.,x));
+  zone*=smoothstep(212.,233.,p.y)*(1.-smoothstep(290.,312.,p.y));
+  float ridge=exp(-abs(x-203.)*.53);
+  vec3 fill=vec3(.328,.303,.35)-.065*ridge;
+  c.rgb=mix(c.rgb,fill*c.a,zone);
+  float edge=p.x+.40*(p.y-177.);
+  float arc=smoothstep(213.,217.,edge)*(1.-smoothstep(227.,237.,edge));
+  arc*=smoothstep(143.,161.,p.y)*(1.-smoothstep(192.,203.,p.y));
+  c.rgb=mix(c.rgb,vec3(.309,.289,.34)*c.a,arc);
+  gl_FragColor=c;
+}`,{uSampler:texture});
+  }
   return PIXI.Shader.from(MAGICAL_VERTEX_SHADER,`
 precision highp float;
 varying vec2 vUv;
@@ -458,7 +481,7 @@ void main(){
     float dark=exp(-abs(a)*115.)+.65*exp(-abs(b)*125.)+.84*exp(-abs(d)*105.)+.8*exp(-abs(e)*116.);
     float silk=exp(-abs(a+.026)*41.)+.7*exp(-abs(b-.022)*51.)+.84*exp(-abs(d-.027)*47.)+.65*exp(-abs(e-.015)*60.);
     vec3 lock=mix(hair,soft,.43)*shade+fade*(.038*silk-.053*dark);
-    if(uSource.z>0.){
+    if(uSource.z>0. && !standingArt()){
       // Preserve only low-chroma nape pigment. Reject skin, trim and bow.
       vec3 ref=original(vUv);
       float chroma=abs(ref.r-ref.g);
@@ -483,6 +506,40 @@ void main(){
       float hairTone=smoothstep(.205,.274,ref.r);
       lock=mix(lock,ref,.94*safe*nape*field*hairTone);
       lock-=.034*nape*exp(-abs(u-.68+.022*t)*143.);
+      float x0=vUv.x*uSource.z;
+      float foldEdge=exp(-abs(x0-123.+3.*t)*.72);
+      lock-=.043*foldEdge*nape;
+    }
+    if(uSource.z>0.){
+      // Restrict vertical strokes to the cool, exposed nape on both sides.
+      vec3 fibre=original(vUv);
+      float cool=1.-smoothstep(.029,.062,abs(fibre.r-fibre.g));
+      float value=smoothstep(.163,.22,fibre.r)*(1.-smoothstep(.374,.461,fibre.r));
+      float local=smoothstep(.09,.145,vUv.y)*(1.-smoothstep(.221,.265,vUv.y));
+      float under=standingArt()?1.-smoothstep(.398,.447,vUv.x):1.-smoothstep(.37,.45,vUv.x);
+      float field=max(under,smoothstep(.64,.69,vUv.x)*.47);
+      // Fade horizontal edges, including the collar and the chin.
+      vec2 p=uSource.xy+vUv*uSource.zw;
+      float bottom=standingArt()?366.:320.;
+      float upper=standingArt()?329.+(p.x-615.)*.59:282.+(p.x-530.)*.61;
+      float zone=(1.-smoothstep(bottom-6.,bottom+1.,p.y))*smoothstep(upper+1.,upper+7.,p.y);
+      // Inpaint only the moving shadow. Crosswise edges do not belong to the nape.
+      if(standingArt()){
+        float width=smoothstep(.22,.28,vUv.x)*(1.-smoothstep(.40,.55,vUv.x));
+        float t=smoothstep(.10,.16,vUv.y)*(1.-smoothstep(.23,.266,vUv.y))*width;
+        lock=mix(lock,vec3(.303,.297,.342)-.032*exp(-abs(u-.34)*91.),t);
+      }
+      float dx=standingArt()?p.x-623.:p.x-545.;
+      lock-=.034*(exp(-abs(dx)*.36)+.65*exp(-abs(dx+21.)*.54))*local;
+      field*=zone;
+      lock=mix(lock,fibre,local*cool*value*field);
+      if(!standingArt()){
+        float x=p.x-545.;
+        float thread=exp(-abs(x+.08*(p.y-311.))*.62);
+        float thin=exp(-abs(x+15.-.035*(p.y-313.))*.75);
+        float nape=smoothstep(291.,306.,p.y)*(1.-smoothstep(334.,354.,p.y));
+        lock-=nape*(.079*thread+.063*thin);
+      }
     }
     c.rgb=mix(c.rgb,lock*c.a,amount);
   }
@@ -503,6 +560,28 @@ void main() {
   bool stand=size.x>350.;
   // Tuck the squared root under the rounded crown until the temple.
   if(stand) col*=1.-smoothstep(55.,63.,p.x)*(1.-smoothstep(27.,67.,p.y));
+  // The original cut left a pinhole and an arc of the shoulder in
+  // both rear locks. Reconstruct the shadow only inside the lock.
+  float gapY=stand?266.:199.;
+  float hole=smoothstep(7.,11.,p.x)*(1.-smoothstep(stand?37.:35.,stand?43.:40.,p.x));
+  hole*=1.-smoothstep(stand?22.:14.,stand?30.:22.,abs(p.y-gapY));
+  vec3 inner=texture2D(uSampler,vec2(45./size.x,(gapY+33.)/size.y)).rgb;
+  vec3 shade=mix(vec3(.289,.276,.326),clamp(inner,vec3(.24),vec3(.36)),.45);
+  col+=vec4(shade,1.)*hole*(1.-col.a);
+  float x0=stand?43.:34.;
+  float dx=p.x-x0;
+  float seam=(stand?294.:213.)+.19*dx+.0098*dx*dx;
+  float zone=smoothstep(-13.,-4.,dx)*(1.-smoothstep(stand?38.:32.,stand?45.:38.,dx));
+  float band=zone*(1.-smoothstep(6.,15.,abs(p.y-seam)));
+  vec3 base=texture2D(uSampler,vec2(p.x/size.x,(stand?337.:259.)/size.y)).rgb;
+  col.rgb=mix(col.rgb,mix(shade,base,.43)*col.a,band);
+  if(stand){
+    // Trace only the warm ear sliver between the two darker locks.
+    vec2 uv=(p-vec2(55.,147.))/vec2(4.9,16.);
+    uv.x+=.49*uv.y;
+    float ear=1.-smoothstep(.55,1.,length(uv));
+    col.rgb=mix(col.rgb,vec3(.925,.786,.749)*col.a,ear);
+  }
   // The standing portrait contains a closed, capsule-shaped hole.
   if(stand && p.y>715. && p.y<829. && p.x>149. && p.x<177.) {
     vec4 left=texture2D(uSampler,vec2(145./size.x,vUv.y));
@@ -561,8 +640,70 @@ varying vec2 vUv;
 uniform sampler2D uSampler;
 uniform float side;
 ${STRAND_LIGHT}
-void main(){gl_FragColor=strandLight(texture2D(uSampler,vUv),side);}
-`,{uSampler:texture,side:right?1:-1});
+${PLATE_GLSL}
+void main(){
+  vec4 c=strandLight(texture2D(uSampler,vUv),side);
+  if(standingArt()){
+    vec2 q=uSource.xy+vUv*uSource.zw;
+    vec3 pigment=original(vUv);
+    bool right=side>0.;
+    float y=q.y;
+    float x=q.x;
+    // Trace the edges of the temples in their own rest coordinates.
+    float dy=y-246.;
+    float l=578.+.229*dy+.0016*dy*dy+12.*(1.-smoothstep(-44.,-9.,dy));
+    float r=768.3-.028*dy-.00112*dy*dy-4.5*(1.-smoothstep(-16.,0.,dy));
+    float d=right?x-r:l-x;
+    float arc=right?smoothstep(747.,769.,x):1.-smoothstep(580.,602.,x);
+    float contact=smoothstep(194.,227.,y)*(1.-smoothstep(293.,317.,y));
+    float inside=smoothstep(-1.,1.,d);
+    float skin=smoothstep(.65,.87,pigment.r);
+    float ear=right?smoothstep(811.,817.,x):1.-smoothstep(581.,591.,x);
+    vec3 dry=texture2D(uSampler,vec2(right?.81:.33,vUv.y)).rgb;
+    vec3 paint=mix(pigment,dry,skin*(1.-ear));
+    float band=right?smoothstep(745.,755.,x):1.-smoothstep(584.,593.,x);
+    float edge=right?1.-smoothstep(813.,818.,x):smoothstep(547.,557.,x);
+    float depth=right?smoothstep(764.,771.,x):1.-smoothstep(579.,588.,x);
+    float matte=mix(inside,1.-skin,depth);
+    float outside=right?smoothstep(765.,769.,x):1.-smoothstep(579.,583.,x);
+    if(y<245.)matte=max(matte,inside*outside);
+    matte=max(matte,inside*depth*(1.-ear));
+    matte=max(matte,skin*ear*arc);
+    c=mix(c,vec4(paint,1.)*matte,band*edge*contact);
+    float transfer=max(1.-skin,right?smoothstep(803.,813.,x):0.)*smoothstep(126.,178.,y)*(1.-smoothstep(349.,399.,y));
+    c.rgb=mix(c.rgb,pigment*c.a,transfer*max(edge,arc));
+    // The inner wisps end at the knot, outer locks continue below it.
+    vec2 delta=(q-(right?vec2(659.,286.):vec2(665.,299.)))/(right?vec2(118.,135.):vec2(111.,110.));
+    float radius=(length(delta)-1.)*116.;
+    float away=right?smoothstep(683.,763.,x):1.-smoothstep(574.,657.,x);
+    float line=1.12+away*1.42;
+    float tip=right?smoothstep(668.,705.,x):1.-smoothstep(634.,656.,x);
+    float cover=(1.-smoothstep(line-.6,line+.75,abs(radius)))*tip;
+    vec3 fibre=mix(vec3(.445,.362,.411),vec3(.24,.169,.234),smoothstep(.27*line,line,abs(radius)));
+    // The two tapered outer locks run past the knot. Keep the pigment
+    // inside each stroke so that the trim cannot move with the hair.
+    float t=clamp((y-310.)/180.,0.,1.);
+    float lEdge=547.+16.*t+61.*t*t;
+    float rEdge=804.-33.*t-76.*t*t;
+    float thickness=right?44.-30.*t-12.*t*t:32.-16.*t-14.*t*t;
+    float lateral=right?rEdge-x:x-lEdge;
+    float tipFade=1.-smoothstep(right?479.:467.,right?492.:481.,y);
+    float dist=min(lateral,thickness-lateral);
+    float strength=smoothstep(-1.,.94,dist)*tipFade;
+    float tint=smoothstep(.06,2.9,dist);
+    vec3 fill=mix(vec3(.263,.215,.256),vec3(.497,.424,.478),tint);
+    float tintOK=smoothstep(.026,.055,pigment.r-pigment.g)*(1.-smoothstep(.52,.626,pigment.r));
+    float safe=1.-smoothstep(365.,422.,y);
+    fill=mix(fill,pigment,tintOK*smoothstep(.2,2.1,dist)*(.10+.85*safe));
+    fill-=.043*exp(-abs(lateral/thickness-.75)*16.);
+    vec4 hair=vec4(fill,1.)*strength;
+    hair+=vec4(fibre,1.)*cover*(1.-hair.a);
+    float curve=smoothstep(302.,361.,y);
+    c=mix(c,hair,curve);
+  }
+  gl_FragColor=c;
+}
+`,{...plateUniforms(detail,texture),uSampler:texture,side:right?1:-1});
   }
   if (right) {
     // The raised-hand portrait has a hooked scrap beside the outer eyelid.
@@ -600,7 +741,7 @@ void main(){
   shade+=.031*exp(-abs(arc+2.)*.45);
   col=mix(col,vec4(shade,1.),blend*(1.-smoothstep(w-.75,w+.6,abs(arc))));
   // Retain ink on the lock itself, away from the moving eyelid and ear.
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     vec3 ref=original(vUv);
     float safe=(1.-smoothstep(.57,.72,ref.r))*smoothstep(.025,.065,ref.r-ref.g);
     safe*=smoothstep(115.,151.,p.y)*(1.-smoothstep(237.,257.,p.y));
@@ -689,7 +830,7 @@ void main(){
   float fibre=exp(-abs(r-.37*w)*1.38)*(1.-smoothstep(.03,.66,t));
   inner-=.075*fibre;
   col=mix(col,vec4(inner,1.),blend*(1.-smoothstep(w-.5,w+.5,abs(r))));
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     vec3 ref=original(vUv);
     // Transfer only dark fibre detail inside the tails, excluding the bow.
     float endZone=smoothstep(200.,220.,p.y)*(1.-smoothstep(264.,278.,p.y));
@@ -730,6 +871,14 @@ void main(){
   float sideInk=smoothstep(136.,150.,p.y)*(1.-smoothstep(187.,201.,p.y))
       *(1.-smoothstep(1.1,3.4,abs(p.x-cheek)));
   col.rgb=mix(col.rgb,min(col.rgb,vec3(.30,.245,.296)*col.a),sideInk*smoothstep(.48,.69,col.r/max(.01,col.a)));
+  if(uSource.z>0.){
+    // The loose loop ends at the top fingertip. Its alpha is authoring
+    // coverage, not a binary cutout. Exclude the hand itself at the join.
+    float reach=1.-smoothstep(31.,43.,p.x);
+    float loop=reach*(1.-smoothstep(119.,130.,p.y));
+    vec4 fibre=texture2D(uPlate,(uSource.xy+p)/uPlateSize);
+    col=mix(col,fibre,loop);
+  }
   gl_FragColor=strandLight(col,-1.)*(1.-cut*smoothstep(limit-.7,limit+.7,p.x));
 }`,{...plateUniforms(detail,texture),uSampler:texture});
 }
@@ -757,27 +906,30 @@ void main(){
   vec3 silk=vec3(.40,.317,.405)+.035*dx*side-.058*exp(-abs(dx+.50*side)*6.);
   silk+=.045*exp(-abs(dx-.32*side)*4.)-.10*(1.-smoothstep(.02,.19,y));
   silk=mix(vec3(.222,.17,.24),silk,1.-smoothstep(.68,.94,abs(dx)));
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     vec3 ref=original(vUv);
     silk=mix(silk+.081,ref,.93*(1.-smoothstep(.54,.65,ref.r))*(1.-smoothstep(.68,1.,abs(dx)))*smoothstep(.0,.12,y));
   }
   gl_FragColor=mix(c,vec4(silk*edge,edge),fade);
 }`,{...plateUniforms(detail,texture),uSampler:texture,side:left?-1:1});
 }
-// Preserve the animated wing meshes. Shade each fold relative to its
-// attachment at the knot to avoid stretching the old baked white pixels.
 // Sample the source in each mesh's REST coordinates. Never composite a
 // static face over moving eyes, hair, jaw or mouth. Missing plate => native atlas.
 function plateUniforms(detail,texture){
-  return {uPlate:detail?.plate||texture,uSource:new Float32Array(detail?.rect||[0,0,0,0])};
+  return {uPlate:detail?.plate||texture,
+    uPlateSize:new Float32Array([detail?.plate.width||1,detail?.plate.height||1]),
+    uSource:new Float32Array(detail?.rect||[0,0,0,0])};
 }
 const PLATE_GLSL=`
 uniform sampler2D uPlate;
+uniform vec2 uPlateSize;
 uniform vec4 uSource;
+bool standingArt(){return uPlateSize.x==1364. && uPlateSize.y==2048.;}
 vec3 original(vec2 uv){
-  return texture2D(uPlate,(uSource.xy+uv*uSource.zw)/vec2(1200.,1800.)).rgb;
+  return texture2D(uPlate,(uSource.xy+uv*uSource.zw)/uPlateSize).rgb;
 }
 `;
+// Keep each fold attached to its own animated wing.
 export function createBowShader(PIXI,texture,role,detail){
   return PIXI.Shader.from(MAGICAL_VERTEX_SHADER,`
 precision highp float;
@@ -799,9 +951,17 @@ void main(){
     w=min(p.x,size.x-p.x)-6.;
     y=p.y-size.y*.5;
   }
-  if(uSource.z>0.){
-    if(side==0.){w-=3.2;h-=4.;}
-    else{ h=mix(h,13.+3.8*t,.80);w+=1.35; }
+  if(uSource.z>0. && !standingArt()){
+    if(side==0.){w-=4.6;h-=3.6;}
+    else{ h=mix(h,12.5+4.5*t,.94);w+=1.4; }
+  }
+  if(standingArt()){
+    if(side==0.){w-=1.1;h-=3.;}
+    else{
+      h=13.7+5.5*t;
+      y-=side<0.?1.3:1.;
+      w-=side<0.?4.2:2.;
+    }
   }
   float corner=side==0.?4.:(uSource.z>0.?5.:7.);
   vec2 v=vec2(w,h-abs(y));
@@ -826,13 +986,23 @@ void main(){
   float pigment=smoothstep(.6,1.,ink.a)*(1.-smoothstep(.55,.74,ink.r));
   color=mix(color,ink.rgb,.19*pigment);
   color=mix(vec3(.218,.158,.251),color,smoothstep(.22,2.1,d));
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     vec3 ref=original(vUv);
-    color=mix(color,ref,.995*smoothstep(.05,.96,d)*(1.-smoothstep(.54,.69,ref.r)));
+    color=mix(color,ref,smoothstep(-.6,.78,d)*(1.-smoothstep(.54,.69,ref.r)));
+    if(side<0.)a*=smoothstep(2.1,4.,p.x-.045*(p.y-21.));
     // Carry the fold into the edge without sampling the white trim behind it.
     if(side<0.) {
       vec3 seam=original(vec2(max(.19,vUv.x),vUv.y));
       color=mix(color,seam,smoothstep(.45,2.,d)*(1.-smoothstep(.1,.24,vUv.x)));
+    }
+  }
+  if(standingArt()){
+    vec3 pigment=original(vUv);
+    color=mix(color,pigment,smoothstep(-.8,.95,d)*(1.-smoothstep(.57,.7,pigment.r)));
+    if(side<0.){
+      float seam=smoothstep(5.,15.,p.x);
+      a*=smoothstep(8.,11.,p.x-.22*(p.y-21.));
+      color=mix(vec3(.29,.23,.286),color,seam);
     }
   }
   gl_FragColor=vec4(color*a,a);
@@ -854,6 +1024,16 @@ float lineDist(vec2 p,vec2 a,vec2 b){
 void main(){
   vec2 p=vUv*size;
   vec4 c=texture2D(uSampler,vUv);
+  if(size.x==157. && uSource.z>0.){
+    // The turned cuff and the sleeve share this mesh. Borrow only the
+    // fabric, keeping skin and the back lock on their articulated meshes.
+    vec3 ref=original(vUv);
+    float material=smoothstep(.021,.054,ref.r-ref.g)*(1.-smoothstep(.66,.82,ref.r));
+    float inside=smoothstep(.78,.99,c.a);
+    c.rgb=mix(c.rgb,ref*c.a,material*inside*.91);
+    gl_FragColor=c;
+    return;
+  }
   // Raised sleeve's unpainted shoulder pad pokes above the cape on roll.
   // Keep the stitched sleeve and let the underlying hair show through.
   if(size.x==203.){
@@ -891,6 +1071,14 @@ void main(){
   zone=max(zone,inside*rise*(1.-smoothstep(22.,33.,d)));
   float keep=max(c.a,rise*max(1.-smoothstep(4.,5.,d),inside));
   c=mix(c,vec4(pigment*keep,keep),zone);
+  if(standingArt()){
+    vec3 dye=original(vUv);
+    float line=1.-smoothstep(3.,9.,d);
+    float safe=smoothstep(45.,65.,p.y)*(1.-smoothstep(116.,132.,p.y));
+    float cloth=smoothstep(.48,.63,dye.r)*(1.-smoothstep(.78,.88,dye.r));
+    float edge=left?1.-smoothstep(52.,92.,p.x):smoothstep(245.,305.,p.x);
+    c.rgb=mix(c.rgb,dye*c.a,max(safe*line,cloth*edge));
+  }
   if(uSource.z==327.){
     // Reuse woven edging, but never paint the free ends of the tie into it.
     vec3 cloth=original(vUv);
@@ -929,13 +1117,26 @@ void main(){
     float light=smoothstep(.14,.42,vUv.y);
     float side=smoothstep(.32,.48,abs(vUv.x-.5));
     c.rgb=skin*c.a*(.884+.116*light-.055*side);
-    if(uSource.z>0.){
+    if(standingArt()){
+      vec3 pigment=original(vec2(clamp(vUv.x,.27,.80),.377));
+      float flesh=smoothstep(.62,.84,pigment.r)*smoothstep(.034,.113,pigment.r-pigment.g);
+      float safe=smoothstep(355.,368.,323.+111.*vUv.y);
+      flesh*=smoothstep(.82,.9,pigment.r)*(1.-smoothstep(.955,.99,pigment.r));
+      c.rgb=mix(c.rgb,pigment*c.a,flesh*safe*.66);
+      c.rgb-=vec3(.045,.04,.04)*c.a*(1.-smoothstep(.27,.4,vUv.y));
+      c*=mix(1.,smoothstep(7.,11.,vUv.x*81.),safe);
+    }
+    if(uSource.z>0. && !standingArt()){
       float x=vUv.x*uSource.z;
       float throat=smoothstep(.14,.32,vUv.y)*(1.-smoothstep(.43,.59,vUv.y));
       c*=1.-throat*(1.-smoothstep(10.,12.,x));
       c.rgb+=vec3(.014,.019,.013)*throat*c.a;
       float shade=smoothstep(.36,.49,vUv.x)*(1.-smoothstep(.57,.84,vUv.x));
       c.rgb+=vec3(.005,.014,.011)*shade*throat*c.a;
+      // Keep the pigment just below the jaw. Beyond that row the plate
+      // contains the stationary collar edge, which would turn with the neck.
+      vec3 paint=original(vec2(clamp(vUv.x,.29,.80),.392));
+      c.rgb=mix(c.rgb,paint*c.a,throat*.47);
     }
   }else{
       // Rebuild only the raised collar in blouse coordinates. Both atlases
@@ -949,7 +1150,7 @@ void main(){
       float outer=abs(x);
       float top=17.-7.*outer+2.1*x*x-1.2*x-(1.-standing)*1.8;
       float inner=standing>.5?.42-.0086*(h-15.):.151-.0039*(h-15.);
-      if(uSource.z>0.) {
+      if(uSource.z>0. && !standingArt()) {
         // Trace the asymmetrical faced opening around the throat.
         top=mix(top,side<0.?15.-3.*outer:15.9-2.4*outer-3.6*smoothstep(.61,1.06,outer),smoothstep(.03,.34,outer));
         inner-=.036*side;
@@ -957,7 +1158,32 @@ void main(){
         inner-=.045*smoothstep(30.,43.,h);
       }
       if(uSource.z>0.)top+=1.5-1.5*outer;
+      if(standingArt()){
+        // The painted notch narrows towards the bow.
+        mid=162.2;
+        x=(p.x-mid)/56.;
+        side=sign(x);
+        outer=abs(x);
+        halfSpan=56.;
+        top=22.-7.7*outer-3.45*side*outer;
+        top-=2.6*smoothstep(.68,.96,outer);
+        inner=max(.008,(6.6-.219*(h-22.))/halfSpan);
+      }
+      if(uSource.z>0. && !standingArt()){
+        top-=2.*smoothstep(.54,.98,outer);
+        inner*=1.08;
+      }
       float innerD=(outer-inner)*halfSpan;
+      // Short left lapel on both portraits. Only widen it below the
+      // top fold where it disappears behind the two moving bow wings.
+      if(uSource.z>0. && side<0.){
+        float drop=standingArt()?22.:15.;
+        float halfLeft=standingArt()?30.:24.;
+        float t=smoothstep(drop+4.,drop+19.,h);
+        float leftEdge=halfLeft+(halfSpan-halfLeft+5.)*t;
+        outer=abs(p.x-mid)/leftEdge;
+        top=drop-3.3*outer;
+      }
       float d=min(h-top,innerD)-1.4*pow(max(0.,1.-abs(h-top-innerD)/5.6),2.);
       float curve=clamp((outer-.83)/.42,0.,1.);
       d=min(d,h-top-20.*curve*curve);
@@ -966,7 +1192,13 @@ void main(){
       float weight=1.-smoothstep(45.,59.,h);
       // The small throat opening ends behind the knot, never on top of it.
       float base=uSource.z>0.?smoothstep(40.,43.,h+1.25*min(4.,abs(p.x-144.))):smoothstep(43.,46.,h);
+      if(standingArt())base=smoothstep(42.,46.,h);
       cover=max(cover,base);
+      if(uSource.z>0. && side<0.){
+        reach=max(reach,1.-smoothstep(1.28,1.69,abs(x)));
+        cover*=1.-smoothstep(1.02,1.12,outer);
+        cover=max(cover,base);
+      }
       float fold=smoothstep(0.,8.,innerD);
       float rim=1.-smoothstep(.1,1.65,abs(d));
       float piping=1.-smoothstep(.15,1.38,abs(h-top-3.0));
@@ -981,12 +1213,18 @@ void main(){
       cloth+=.024*side-.030*smoothstep(.72,1.05,outer);
       cloth+=vec3(.075,.062,.075)*(1.-smoothstep(.4,2.8,abs(innerD-4.)));
       cloth=mix(cloth,vec3(.188,.139,.199),rim*.90);
-      if(uSource.z>0.){
+      if(uSource.z>0. && !standingArt()){
         vec3 ref=original(vUv);
         float safe=(1.-smoothstep(.47,.55,ref.r))*smoothstep(.026,.074,ref.r-ref.g);
         safe=max(safe,(1.-smoothstep(.47,.56,ref.r))*smoothstep(.012,.038,ref.r-ref.g));
         float panel=(1.-smoothstep(.46,.56,ref.r))*smoothstep(.02,.046,ref.r-ref.g);
         cloth=mix(cloth,ref,max(safe,panel)*smoothstep(-1.,.35,d));
+      }
+      if(standingArt()){
+        vec3 ref=original(vUv);
+        float dye=1.-smoothstep(.43,.62,ref.r);
+        float safe=smoothstep(.012,.046,ref.r-ref.g);
+        cloth=mix(cloth,ref,dye*safe*smoothstep(-.55,1.15,d));
       }
       // Suppress the baked rectangular tab reaching into the nape.
       c=mix(c,vec4(cloth*cover,cover),weight*reach);
@@ -1003,7 +1241,7 @@ void main(){
       float right=202.-max(0.,q.y-48.)*.52;
       float innerPanel=smoothstep(left-4.,left+3.,q.x)*(1.-smoothstep(right-1.,right+4.,q.x));
       vec3 lining=mix(vec3(.255,.194,.263),vec3(.339,.267,.329),smoothstep(67.,112.,q.y));
-      if(uSource.z>0.){
+      if(uSource.z>0. && !standingArt()){
         vec3 ref=original(vUv);
         float wedge=1.-smoothstep(10.,16.,abs(q.x-130.-.09*(q.y-70.)));
         lining=mix(lining+.04,ref,wedge*smoothstep(68.,89.,q.y));
@@ -1048,7 +1286,7 @@ ${lines.join('\n')}
       +texture2D(uSampler,vUv+offset*vec2(-1.,1.)).rgb+texture2D(uSampler,vUv+offset*vec2(1.,-1.)).rgb);
   vec3 clean=mix(src.rgb,avg,.73*smoothstep(.78,.92,src.r));
   vec3 paper=mix(skin,clean,smoothstep(5.,14.,d)*mix(smoothstep(.7,.935,src.r),1.,smoothstep(10.,21.,d)));
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     // Sample the nose and cheeks without copying animated features.
     vec3 ref=original(vUv);
     float cheek=smoothstep(133.,145.,p.y-.105*(p.x-54.));
@@ -1059,10 +1297,18 @@ ${lines.join('\n')}
     paper=mix(paper,ref,max(.96*keep,nose*smoothstep(.58,.8,ref.r)));
     stroke=1.-smoothstep(1.19,2.6,d);
   }
+  if(standingArt()){
+    vec3 paint=original(vUv);
+    vec2 q=p+uSource.xy;
+    float zone=smoothstep(269.,279.,q.y)*(1.-smoothstep(321.,332.,q.y));
+    float lips=1.-smoothstep(.76,1.,length((q-vec2(669.,318.))/vec2(19.,12.)));
+    paper=mix(paper,paint,zone*(1.-lips)*smoothstep(.7,.9,paint.r)*smoothstep(4.,9.,d));
+    stroke=1.-smoothstep(1.28,3.1,d);
+  }
   vec3 rgb=mix(paper,vec3(.352,.257,.296),stroke*.9);
   // The original ink belongs to the jaw. Use its full tonal range
   // inside the moving silhouette, never the adjacent neck or hair.
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     float band=(1.-smoothstep(4.,8.,d))*smoothstep(25.,45.,p.x)*(1.-smoothstep(168.,182.,p.x));
     vec3 ink=original(vUv);
     vec2 tangent=vec2(1.,mix(.58,-.31,smoothstep(86.,98.,p.x)))/uSource.zw;
@@ -1162,6 +1408,7 @@ void main() {
     // Recenter the painted iris beneath the upper lid in the tilted portrait.
     bool lifted=uTexRect.w==41. && (uTexRect.z==42. || uTexRect.z==43.);
     if(lifted) shift+=vec2(uSide<0.?-2.8:-1.7,-.65);
+    if(standingArt()) shift+=vec2(uSide<0.?-.4:1.,-1.);
     vec2 sampleP = p - shift;
     vec2 irisUv = (sampleP - uTexRect.xy) / max(uTexRect.zw, vec2(1.0));
     float inIris = step(0.0, irisUv.x) * step(irisUv.x, 1.0) * step(0.0, irisUv.y) * step(irisUv.y, 1.0);
@@ -1175,7 +1422,7 @@ void main() {
       col.rgb=mix(col.rgb,vec3(.238,.154,.315)*col.a,.26*top);
       col.rgb*=vec3(.972,.958,.988);
     }
-    if(uSource.z>0.){
+    if(uSource.z>0. && !standingArt()){
       vec2 uv=irisUv+vec2(uSide<0.?-.067:-.04,-.016);
       vec3 ref=original(uv);
       float y=uv.y-(uSide<0.?.27:.30)-.14*(uv.x-.5);
@@ -1190,7 +1437,7 @@ void main() {
     float scleraAlpha = texture2D(uMaskSampler, clamp(maskUv, 0.0, 1.0)).a * inMask;
     float clipA = smoothstep(0.08, 0.45, scleraAlpha);
     col *= clipA;
-    if(uSource.z>0.){
+    if(uSource.z>0. && !standingArt()){
       // Translate the complete painted iris and its fine perimeter together.
       // Restrict source samples to the aperture below the upper lash.
       vec2 gaze=vec2(uEyeState.y,-uEyeState.z)*uIrisMaxShift;
@@ -1214,6 +1461,28 @@ void main() {
       col=mix(col,vec4(ink*clipA,clipA),useInk);
     }
 
+    // Restore the ink and the translucent lower rim in pupil space.
+    // The sampling window follows the pupil, never the blinking lid.
+    if(uSource.z>0.){
+      bool left=uSide<0.;
+      vec2 v=p-vec2(uEyeState.y,-uEyeState.z)*uIrisMaxShift;
+      vec2 center=standingArt()?(left?vec2(620.,251.):vec2(738.,256.))
+                               :(left?vec2(539.,210.):vec2(646.,222.));
+      vec2 local=v-center;
+      float height=standingArt()?13.:12.;
+      float tilt=standingArt()?.07:.15;
+      float vertical=local.y-tilt*local.x;
+      float edge=standingArt()?18.5:16.;
+      float core=1.-smoothstep(edge-2.,edge+.85,abs(local.x));
+      core*=smoothstep(standingArt()?-11.:-10.,-6.,vertical)*(1.-smoothstep(height-1.,height+1.25,vertical));
+      if(standingArt()){
+        float top=left?242.+.106*local.x:247.+.088*local.x;
+        v.y=max(top+.8,v.y);
+      }
+      vec3 paint=texture2D(uPlate,v/uPlateSize).rgb;
+      col=mix(col,vec4(paint,1.)*clipA,core);
+    }
+
     // Ultra-subtle iris specular highlight micro-shimmer (strictly 0 when uShimmer == 0 at rest!)
     if (uShimmer > 0.001 && col.a > 0.05) {
       vec3 unpre = col.rgb / max(col.a, 0.001);
@@ -1223,6 +1492,9 @@ void main() {
     }
   } else {
     col = texture2D(uSampler, vUv);
+    if(uMaskRect.z==66. || uMaskRect.z==65.){
+      col.rgb=mix(col.rgb,vec3(.983,.917,.868)*col.a,.61);
+    }
     if(uMaskRect.z==59. || (uMaskRect.z==63. && uMaskRect.w==37.)){
       col.rgb=mix(col.rgb,vec3(.991,.923,.877)*col.a,.56);
     }
@@ -1254,7 +1526,7 @@ void main() {
     col.rgb*=.78;
     col*=1.+.22*(1.-col.a);
   }
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     vec3 ref=original(vUv);
     bool left=uSource.x<600.;
     float x=vUv.x;
@@ -1318,6 +1590,54 @@ void main() {
     else ink*=1.-smoothstep(.91,.958,x)*smoothstep(5.,10.,slope);
     col=mix(col,ink,smoothstep(.62,.95,uEyeState.x));
   }
+  if(standingArt()){
+    // Trace the original upper line along each moving eyelid. Neither
+    // the iris nor the nearby bangs may be carried down during a blink.
+    vec2 p=uSource.xy+vUv*uSource.zw;
+    bool left=uSource.x<660.;
+    float x=left?p.x-584.:766.-p.x;
+    float dy=p.y-(left?235.6+.105*x:247.-.095*x);
+    float under=1.-smoothstep(3.1,5.1,dy);
+    float hook=1.-smoothstep(4.,8.,abs(x-.26*dy));
+    float end=1.-smoothstep(10.,16.,dy);
+    float top=smoothstep(-7.,-4.,dy);
+    float block=smoothstep(-3.,0.,x)*(1.-smoothstep(54.,59.,x));
+    float band=top*max(under,hook*end)*block;
+    vec3 paint=original(vUv);
+    float alpha=band*(1.-smoothstep(.44,.84,paint.r));
+    alpha=max(alpha,band*smoothstep(1.,6.,x)*(1.-smoothstep(49.,56.,x))*smoothstep(-5.,-2.,dy));
+    float gap=smoothstep(left?31.:39.,left?35.:43.,x)*(1.-smoothstep(52.,55.,x));
+    alpha=max(alpha,gap*smoothstep(-14.,-9.,dy)*(1.-smoothstep(-5.,-2.,dy)));
+    col=mix(col,vec4(paint,1.)*alpha,smoothstep(.55,.92,uEyeState.x));
+  }
+  if(uSource.z>0.){
+    // The top edge is asymmetric. Only take the ink inside the moving
+    // lash strip, suppressing the fringe and the iris on either side.
+    bool left=uSource.x<600.;
+    vec2 p=uSource.xy+vUv*uSource.zw;
+    float x=left?vUv.x:1.-vUv.x;
+    float y=standingArt()?(left?235.5+.104*(p.x-584.):246.8-.108*(766.-p.x)):
+                           (left?194.+.113*(p.x-511.):216.-.154*(672.-p.x));
+    float dy=p.y-y;
+    float low=1.-smoothstep(2.2,4.2,dy);
+    float outer=1.-smoothstep(.19,.27,x);
+    float upper=smoothstep(-8.,-4.,dy);
+    float band=upper*low*smoothstep(.038,.125,x)*(1.-smoothstep(.893,.985,x));
+    float gap=smoothstep(.55,.63,x)*(1.-smoothstep(.813,.907,x));
+    band=max(band,gap*smoothstep(-15.,-10.,dy)*low);
+    vec3 paint=original(vUv);
+    float ink=1.-smoothstep(.38,.71,paint.r);
+    float tail=outer*ink*smoothstep(.045,.11,x)*smoothstep(-5.,-2.,dy);
+    float preserve=max(band,tail)*smoothstep(.7,.98,uEyeState.x);
+    // Do not carry the fringe down with the lash in a near-blink.
+    preserve*=1.-smoothstep(.07,.13,1.-uEyeState.x)*gap*(1.-smoothstep(-7.,-3.,dy));
+    col=mix(col,vec4(paint,1.),preserve);
+    // Match the shallow top fold without introducing any lower lashes.
+    float fold=smoothstep(.58,.68,x)*(1.-smoothstep(.812,.933,x));
+    fold*=smoothstep(-17.,-12.,dy)*(1.-smoothstep(-10.,-4.,dy));
+    fold*=smoothstep(.78,.98,uEyeState.x)*smoothstep(.625,.814,paint.r);
+    col=mix(col,vec4(paint,1.),fold);
+  }
   // Fade the outer hook and crease as the eye closes. The mesh already
   // accounts for eyelid travel, so the arc uses the unposed atlas frame.
   float shut=1.-smoothstep(.15,.68,uEyeState.x);
@@ -1361,7 +1681,7 @@ uniform vec4 uSheenState; // [yawNorm, pitchNorm, strength, timePhase]
 
 void main() {
   vec4 col = texture2D(uSampler, vUv);
-  if(uSource.z>0. && uLayerRect.z<110.){
+  if(uSource.z>0. && !standingArt() && uLayerRect.z<110.){
     vec3 ref=original(vUv);
     vec2 p=uSource.xy+vUv*uSource.zw;
     float coverage=1.-smoothstep(.62,.87,ref.r);
@@ -1414,16 +1734,63 @@ void main() {
     float a=coverage*reach;
     col=mix(vec4(ref*a,a),atlas,root);
   }
+  if(standingArt() && uLayerRect.z<110.){
+    // Every lock retains its own spring and vertex grid. Intersect its
+    // cut with the painted hair/skin boundary, instead of the box end.
+    vec2 q=uSource.xy+vUv*uSource.zw;
+    float x=q.x,y=q.y;
+    vec3 ink=original(vUv);
+    float gate=1.-smoothstep(.67,.95,ink.r);
+    float footprint;
+    if(uSource.x==571.){
+      footprint=smoothstep(595.,600.,x)*(1.-smoothstep(632.,636.,x));
+      footprint*=1.-smoothstep(230.,234.,y);
+      float tip=1.-smoothstep(4.,8.,abs(x-607.));
+      footprint*=mix(1.,tip,smoothstep(218.,229.,y));
+      footprint*=1.-smoothstep(622.-.43*(y-194.),626.-.43*(y-194.),x);
+    }else if(uSource.x==627.){
+      float slim=645.+.208*(y-191.)+.00154*(y-191.)*(y-191.);
+      float small=(1.-smoothstep(3.4,6.,abs(x-slim)))*(1.-smoothstep(254.,260.,y));
+      float line=651.+.42*(y-190.)+.0016*(y-190.)*(y-190.);
+      float broad=smoothstep(line-4.,line-.5,x)*(1.-smoothstep(697.,699.,x));
+      // The wisp on the far side starts inside the centre mesh.
+      // Keep it on one spring instead of cutting it at the neighbour's UV.
+      float thin=705.+.39*(y-218.)+.0027*(y-218.)*(y-218.);
+      float strip=(1.-smoothstep(2.4,4.4,abs(x-thin)))*(1.-smoothstep(231.,236.,y));
+      footprint=max(strip,max(small,broad));
+      float divide=678.5+.51*(y-246.);
+      float notch=smoothstep(243.,254.,y)*(1.-smoothstep(.6,1.95,abs(x-divide)));
+      footprint*=1.-notch;
+    }else{
+
+      float root=716.+.62*(y-207.)+.003*(y-207.)*(y-207.);
+      footprint=smoothstep(root-3.,root,x);
+      // Round the final points above the outer lid.
+      float tip=smoothstep(219.,237.,y);
+      footprint*=1.-tip*smoothstep(1.,5.,abs(x-744.))*(1.-smoothstep(749.,756.,x));
+      footprint*=1.-smoothstep(235.,238.,y);
+    }
+    float a=gate*footprint;
+    col=mix(col,vec4(ink*a,a),smoothstep(167.,191.,y));
+  }
   // Fit the exposed crown to a continuous arc in local artwork coordinates.
   // Blend into the native side locks below the temples, away from the part.
   bool tuck=uLayerRect.z==301. && uLayerRect.w==199.;
   bool stand=uLayerRect.z==339. && uLayerRect.w==207.;
   if(tuck || stand){
     vec2 xy=vUv*uLayerRect.zw;
-    bool left=xy.x<(tuck?156.:169.);
+    bool left=xy.x<(tuck?161.9:171.2);
     if(stand && !left) col*=1.-smoothstep(329.,335.,xy.x)*smoothstep(166.,191.,xy.y);
     vec2 center=tuck?vec2(156.,174.):vec2(169.,185.);
     vec2 radius=tuck?vec2(left?151.:140.,171.):vec2(left?164.:165.,182.);
+    // A single silhouette fitted to the nontransparent edge of each
+    // original PNG. Blend back to the temple attachment below the arch.
+    if(uSource.z>0.){
+      float crown=1.-smoothstep(tuck?86.:97.,tuck?153.:178.,xy.y);
+      center=mix(center,tuck?vec2(161.9,159.5):vec2(171.2,153.5),crown);
+      vec2 fit=tuck?vec2(left?159.1:137.1,157.):vec2(left?160.3:155.,150.);
+      radius=mix(radius,fit,crown);
+    }
     vec2 q=(xy-center)/radius;
     float d=(1.-length(q))*length(q)/max(length(q/radius),.000001);
     float endY=left?(tuck?144.:166.):(tuck?182.:192.);
@@ -1437,11 +1804,24 @@ void main() {
         +.1*(texture2D(uSampler,uv+2.*tangent)+texture2D(uSampler,uv-2.*tangent));
       vec3 base=mix(vec3(.61,.525,.56),sampleCol.rgb/max(.01,sampleCol.a),smoothstep(.6,.95,sampleCol.a));
       base=mix(base,vec3(.61,.525,.56),.53*(1.-smoothstep(1.,14.,d)));
-      vec3 ink=vec3(.285,.231,.269);
+      vec3 ink=vec3(.315,.253,.289);
       float alpha=smoothstep(-.7,.7,d);
-      vec3 hair=mix(ink,base,smoothstep(.94,2.8,d));
+      vec3 hair=mix(ink,base,smoothstep(1.15,3.05,d));
       col=mix(col,vec4(hair*alpha,alpha),mask);
     }
+  }
+  if(uSource.z>0. && (stand || tuck)){
+    // Preserve the painted top contour and its fine changes in line weight.
+    vec2 pt=uSource.xy+vUv*uSource.zw;
+    float top=1.-smoothstep(stand?82.:55.,stand?108.:75.,pt.y);
+    vec4 pigment=texture2D(uPlate,pt/uPlateSize);
+    // Keep one clean contour. The source contributes the tone and
+    // shading inside it, never a second offset rim during rotation.
+    float edge=smoothstep(.98,1.,col.a)*smoothstep(.985,1.,pigment.a);
+    vec2 delta=vec2(0.,5./uPlateSize.y);
+    vec4 topInk=texture2D(uPlate,pt/uPlateSize-delta);
+    edge*=smoothstep(.85,1.,topInk.a);
+    col.rgb=mix(col.rgb,pigment.rgb*col.a,top*edge*.95);
   }
   // Repair sub-texel pinholes only inside a lock. Keep open gaps between
   // separate strands when either side is transparent.
@@ -1503,7 +1883,7 @@ void main() {
       col=vec4(clamp(ref-paper*(1.-a),vec3(0.),vec3(a)),a);
     }
     // Keep one unbroken lip instead of two specks on the standing atlas.
-    if(abs(uTexRect.z-25.)<.1){
+    if(uSource.z==0. && abs(uTexRect.z-25.)<.1){
       float x=(vUv.x-.48)/.318;
       float y=vUv.y*14.-6.25-1.05*x*x;
       float a=(1.-smoothstep(.28,1.49,abs(y)))*(1.-smoothstep(.74,1.06,abs(x)));
@@ -1722,7 +2102,7 @@ void main(){
   vec2 p=vUv*vec2(125.,177.);
   vec4 c=texture2D(uSampler,vUv);
   vec2 a=vec2(44.,81.), b=vec2(54.,68.), d=vec2(68.,67.);
-  vec2 e=vec2(79.,74.), f=vec2(84.,77.5);
+  vec2 e=vec2(76.,73.), f=vec2(80.7,75.8);
   float dist=joinD(segment(p,a,b,7.,5.6),segment(p,b,d,5.6,5.1));
   dist=joinD(dist,segment(p,d,e,5.1,3.9));
   dist=joinD(dist,segment(p,e,f,4.1,2.15));
@@ -1731,7 +2111,7 @@ void main(){
   vec3 skin=mix(vec3(.947,.849,.793),vec3(.943,.725,.665),shade);
   skin+=.029*(1.-smoothstep(63.,73.,p.y));
   skin-=vec3(.036,.071,.063)*smoothstep(69.,75.,p.y-.46*max(p.x-68.,0.))*root;
-  float nail=segment(p,vec2(78.,72.8),vec2(84.,77.),1.2,.38);
+  float nail=segment(p,vec2(75.,72.),vec2(80.4,75.4),1.2,.38);
   skin=mix(skin,vec3(1.,.829,.817),1.-smoothstep(-.6,.55,nail));
   float line=smoothstep(-1.3,-.17,dist);
   vec3 pigment=mix(skin,vec3(.51,.305,.30),line*.78);
@@ -1759,7 +2139,7 @@ void main(){
   c=mix(c,vec4(.283,.231,.295,1.),thread);
 
   c*=1.-wrap*(1.-smoothstep(3.85,5.25,abs(p.x-second)));
-  if(uSource.z>0.){
+  if(uSource.z>0. && !standingArt()){
     // Keep the original painted fingertips and palm, excluding the hair
     // crossing the thumb and the cuff behind the moving wrist.
     vec3 paint=original(vUv);
@@ -1776,6 +2156,23 @@ void main(){
     float opacity=mix(matte,1.,strand);
     c=mix(c,vec4(paint*opacity,opacity),grip);
 
+  }
+  if(uSource.z>0.){
+    // The narrow windows beside the fingertips move with the exact
+    // same wrist weight as the strand. Keep the fifth finger distinct.
+    vec4 ref=texture2D(uPlate,(uSource.xy+p)/uPlateSize);
+    float mask=smoothstep(33.,53.,p.x)*(1.-smoothstep(108.,118.,p.x));
+    mask*=smoothstep(6.,13.,p.y)*(1.-smoothstep(108.,121.,p.y));
+    float edge=smoothstep(.46,.71,ref.r);
+    float ink=smoothstep(.38,.53,ref.r)*smoothstep(.041,.071,ref.r-ref.g);
+    c=mix(c,vec4(ref.rgb,1.)*max(edge,ink),mask);
+    float palm=smoothstep(68.,84.,p.y)*(1.-smoothstep(138.,156.,p.y));
+    c.rgb=mix(c.rgb,ref.rgb*c.a,.70*palm*smoothstep(.69,.87,ref.r));
+    float knuckle=smoothstep(5.,18.,p.x)*(1.-smoothstep(56.,68.,p.x));
+    knuckle*=smoothstep(22.,39.,p.y)*(1.-smoothstep(81.,99.,p.y));
+    c=mix(c,ref,knuckle);
+    float fold=smoothstep(54.,72.,p.x);
+    pigment=mix(pigment,ref.rgb,.65*edge*(1.-fold*.85));
   }
   gl_FragColor=mix(c,vec4(pigment,1.),cover);
 }`,{...plateUniforms(detail,texture),uSampler:texture});

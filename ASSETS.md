@@ -12,7 +12,7 @@ Copyright © 2026 zhanfan-818
 | --- | --- |
 | 魔法少女 · 撩发 | frontend/public/assets/live2d/Cool_Homura/magical_flip/ 下的 PNG |
 | 魔法少女 · 站姿 | frontend/public/assets/live2d/Cool_Homura/magical/ 下的 PNG |
-| 图标与界面展示 | frontend/public/favicon.png、docs/preview.png |
+| 图标与界面展示 | frontend/public/favicon.png、docs/preview.png、docs/magical_flip-compare.png、docs/magical-compare.png |
 
 演示包 frontend/dist 中相同图片适用相同范围。可以下载本项目、在本地运行并展示项目效果。此处未额外授予单独提取后再分发、用于其他项目、改绘或商业使用的许可。如需这些用途，请另行取得相应权利人的授权。发布自己的代码版本时，可替换为有权分发的图片。
 
