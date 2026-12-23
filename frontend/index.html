@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cool Homura</title>
+    <link rel="icon" type="image/png" href="/favicon.png?v=flip1222" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- ── 左：Live2D 舞台 ─────────────────────────────────────────────── -->
+      <section class="stage-pane" aria-label="人物区域">
+        <header class="pane-head">
+          <div class="brand">
+            <img class="brand-mark" src="/favicon.png?v=flip1222" alt="" aria-hidden="true" />
+            <h1 class="pane-title">Cool Homura</h1>
+            <span class="pane-sub">晓美焰 · 本地模型</span>
+          </div>
+          <div class="head-actions">
+            <button
+              id="pointer-track-btn"
+              class="btn"
+              type="button"
+              aria-pressed="true"
+              title="指针移动时让角色视线与上身跟随"
+            >
+              视线跟随：开
+            </button>
+            <button
+              id="art-mode-btn"
+              class="btn"
+              type="button"
+              disabled
+              title="切换立绘"
+            >魔法少女·撩发</button>
+            <button
+              id="view-mode-btn"
+              class="btn"
+              type="button"
+              aria-pressed="true"
+              title="切换全身 / 半身视角"
+            >
+              视角：全身
+            </button>
+            <button
+              id="lip-panel-btn"
+              class="btn"
+              type="button"
+              aria-pressed="false"
+              aria-controls="lip-panel"
+              title="展开口型 / TTS 试控面板"
+            >
+              口型控制
+            </button>
+            <button id="fullscreen-btn" class="btn" type="button" title="切换全屏">全屏</button>
+          </div>
+        </header>
+
+        <div class="stage-frame">
+          <div id="stage-host" class="stage-host">
+            <canvas id="live2d-canvas" class="stage-canvas is-hidden"></canvas>
+            <img
+              id="reference-img"
+              class="stage-reference"
+              fetchpriority="high" crossorigin="anonymous"
+              src="/assets/live2d/Cool_Homura/magical_flip/preview_full.png"
+              alt="魔法少女·撩发全身立绘"
+            />
+          </div>
+
+          <!-- 实时联动轨迹条：回复多节拍时逐个亮起 -->
+          <div
+            id="linkage-timeline"
+            class="linkage-timeline is-idle"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="linkage-hint">对话联动待命</span>
+          </div>
+
+          <!-- 悬浮毛玻璃控制坞：7 种表情 + 重置（紧凑两段式，绝不撑爆 1380×860） -->
+          <div class="stage-dock" role="group" aria-label="表情切换">
+            <div class="dock-row">
+              <button class="btn expr-btn" type="button" data-expression="neutral">平静</button>
+              <button class="btn expr-btn" type="button" data-expression="silent">沉默</button>
+              <button class="btn expr-btn" type="button" data-expression="look_away">移开视线</button>
+              <button class="btn expr-btn" type="button" data-expression="serious">警惕</button>
+            </div>
+            <div class="dock-row">
+              <button class="btn expr-btn" type="button" data-expression="soft">轻柔</button>
+              <button class="btn expr-btn" type="button" data-expression="uneasy">忧虑</button>
+              <button class="btn expr-btn" type="button" data-expression="resolve">凛然</button>
+              <span class="dock-divider" aria-hidden="true"></span>
+              <button id="reset-expression-btn" class="btn btn-ghost" type="button" title="回到平静">
+                重置
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 口型 / TTS 试控面板：默认收起，点击「口型控制」展开的轻量悬浮层 -->
+        <div id="lip-panel" class="lip-panel is-hidden" role="dialog" aria-label="口型与 TTS 试控">
+          <div class="lip-panel-head">
+            <span class="lip-panel-title">口型 / TTS 试控</span>
+            <button id="lip-panel-close" class="btn btn-ghost lip-panel-close" type="button" title="收起面板">
+              收起
+            </button>
+          </div>
+
+          <div class="lip-row" role="group" aria-label="音素">
+            <button class="btn viseme-btn" type="button" data-viseme="sil">闭口</button>
+            <button class="btn viseme-btn" type="button" data-viseme="A">A</button>
+            <button class="btn viseme-btn" type="button" data-viseme="I">I</button>
+            <button class="btn viseme-btn" type="button" data-viseme="U">U</button>
+            <button class="btn viseme-btn" type="button" data-viseme="E">E</button>
+            <button class="btn viseme-btn" type="button" data-viseme="O">O</button>
+          </div>
+
+          <label class="lip-slider">
+            <span class="lip-slider-label">张合度 Open</span>
+            <input id="lip-open" type="range" min="0" max="1" step="0.01" value="0" />
+            <output id="lip-open-val" class="lip-slider-val">0.00</output>
+          </label>
+          <label class="lip-slider">
+            <span class="lip-slider-label">嘴角弧度 Form</span>
+            <input id="lip-form" type="range" min="-1" max="1" step="0.01" value="0" />
+            <output id="lip-form-val" class="lip-slider-val">0.00</output>
+          </label>
+          <label class="lip-slider">
+            <span class="lip-slider-label">口型宽窄 Width</span>
+            <input id="lip-width" type="range" min="-1" max="1" step="0.01" value="0" />
+            <output id="lip-width-val" class="lip-slider-val">0.00</output>
+          </label>
+
+          <div class="lip-row lip-row-actions">
+            <label class="btn lip-file-btn" title="选择本地 .wav / .mp3 试音">
+              选择音频
+              <input id="lip-audio-file" type="file" accept="audio/*" class="visually-hidden" />
+            </label>
+            <button id="lip-demo-btn" class="btn" type="button" title="播放 2 秒 A-I-U-E-O 合成元音演示">
+              元音演示
+            </button>
+            <button id="lip-auto-btn" class="btn btn-ghost" type="button" title="释放外部口型，恢复自动口型">
+              恢复自动
+            </button>
+          </div>
+          <p id="lip-status" class="lip-status" role="status">自动口型</p>
+        </div>
+
+        <div class="stage-meta">
+          <p id="stage-status" class="stage-status" role="status">正在初始化…</p>
+          <p id="expression-status" class="expression-status" role="status">表情：平静</p>
+        </div>
+      </section>
+
+      <!-- ── 右：对话 ───────────────────────────────────────────────────── -->
+      <section class="chat-pane" aria-label="聊天区域">
+        <header class="pane-head">
+          <div class="brand">
+            <h2 class="pane-title">对话</h2>
+            <span id="source-badge" class="badge">来源：未请求</span>
+          </div>
+          <div class="head-actions">
+            <button
+              id="remote-support-btn"
+              class="btn remote-support-btn is-hidden is-off"
+              type="button"
+              aria-pressed="false"
+              title="开关对服务器模型的支持"
+            >
+              <span class="remote-support-dot" aria-hidden="true"></span>
+              <span class="remote-support-label">服务器支持：关</span>
+            </button>
+            <button
+              id="remote-voice-btn"
+              class="btn remote-support-btn remote-voice-btn is-hidden is-off"
+              type="button"
+              aria-pressed="false"
+              title="为服务器提供日语语音"
+            >
+              <span class="remote-support-dot" aria-hidden="true"></span>
+              <span class="remote-support-label">服务器语音：关</span>
+            </button>
+            <button
+              id="voice-toggle-btn"
+              class="btn voice-toggle-btn is-on"
+              type="button"
+              aria-pressed="true"
+              title="开关晓美焰日语语音播放与实时口型同步"
+            >
+              语音：开
+            </button>
+            <button id="clear-chat-btn" class="btn" type="button" title="清空对话并回到欢迎卡">
+              清空对话
+            </button>
+          </div>
+        </header>
+
+        <!-- 运行时状态胶囊：模型 / 语音真实状态（local 与 cloud 都显示） -->
+        <div id="runtime-status" class="runtime-status" aria-live="polite">
+          <span id="rt-model" class="rt-chip is-wait">
+            <span class="rt-dot" aria-hidden="true"></span>
+            <span class="rt-label">模型：检测中</span>
+          </span>
+          <span id="rt-voice" class="rt-chip is-wait">
+            <span class="rt-dot" aria-hidden="true"></span>
+            <span class="rt-label">语音：检测中</span>
+          </span>
+        </div>
+
+        <aside id="cloud-info" class="cloud-info" aria-label="网页版运行说明" hidden>
+          <p>本网页只负责前端交互，包括展示 Live2D 立绘、收发消息和播放语音。服务器会把你的消息转发到制作人的远程主机。大语言模型（LLM）在主机上生成回复。开启语音后，同一台主机上的语音合成模型（TTS）会将回复转成日语语音，传回网页播放。</p>
+          <p id="cloud-notice" role="status" hidden></p>
+        </aside>
+
+        <!-- 对话态身份切换条：欢迎卡展示时保持隐藏，避免上下重复两组身份按钮 -->
+        <div
+          id="identity-bar"
+          class="identity-bar is-hidden"
+          role="group"
+          aria-label="切换对话身份"
+        ></div>
+
+        <div id="chat-log" class="chat-log" role="log" aria-live="polite"></div>
+
+        <p id="chat-error" class="chat-error" role="alert"></p>
+
+        <!-- 多轮课堂演示引导对话条：对话态自动递进轮次，支持自由输入与收起 -->
+        <div
+          id="turn-suggestions"
+          class="turn-suggestions is-hidden"
+          role="region"
+          aria-label="推荐下一轮对话"
+        ></div>
+
+        <form id="chat-form" class="chat-form" autocomplete="off">
+          <label class="visually-hidden" for="chat-input">输入消息</label>
+          <input
+            id="chat-input"
+            class="chat-input"
+            type="text"
+            maxlength="2000"
+            placeholder="说点什么…"
+          />
+          <button id="send-btn" class="btn btn-primary" type="submit">发送</button>
+          <button id="cancel-btn" class="btn btn-ghost" type="button" disabled>取消</button>
+        </form>
+        <p id="chat-status" class="chat-status" role="status">就绪</p>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

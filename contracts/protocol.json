@@ -1,0 +1,17 @@
+{
+  "protocol_version": "1.0",
+  "model_url": "/assets/live2d/Cool_Homura/Cool_Homura.model3.json",
+  "expressions": {
+    "neutral": {"file": "expressions/neutral.exp3.json", "duration_ms": 0},
+    "silent": {"file": "expressions/silent.exp3.json", "duration_ms": 1800},
+    "look_away": {"file": "expressions/look_away.exp3.json", "duration_ms": 2400},
+    "serious": {"file": "expressions/serious.exp3.json", "duration_ms": 2400},
+    "soft": {"file": "expressions/soft.exp3.json", "duration_ms": 2600},
+    "uneasy": {"file": "expressions/uneasy.exp3.json", "duration_ms": 2400},
+    "resolve": {"file": "expressions/resolve.exp3.json", "duration_ms": 2600}
+  },
+  "aliases": {"沉默":"silent", "沉默片刻":"silent", "看向窗外":"look_away", "移开视线":"look_away", "皱眉":"serious", "微皱眉":"serious", "警惕":"serious", "凝视":"serious", "平静":"neutral", "恢复平静":"neutral", "轻柔":"soft", "柔和":"soft", "微笑":"soft", "浅笑":"soft", "忧虑":"uneasy", "担忧":"uneasy", "不安":"uneasy", "坚定":"resolve", "决意":"resolve", "凛然":"resolve"},
+  "request": {"message":"你在看什么？", "history":[]},
+  "response_example": {"protocol_version":"1.0", "request_id":"uuid", "text":"没什么。", "expression":"look_away", "expression_duration_ms":2400, "actions":["看向窗外"], "source":"demo"},
+  "rules": ["POST /api/chat; GET /api/health", "history roles are user or assistant, max 12 entries; message max 2000 chars", "Only paired ASCII or fullwidth bracket whitelist tags trigger; unknown/nested/mismatched tags remain in text", "All recognized tags are removed from text. Last recognized tag wins; no tag -> neutral", "No implicit semantic serious classification. Qwen must emit a whitelist tag", "Latest request wins; disable duplicate send and support AbortController; reset expression timer on every reply", "expression names match model3 FileReferences.Expressions.Name, never pass a filename to model.expression", "No camera/audio. Mouth animation is text/typewriter-driven approximation, not phoneme or audio lip-sync", "Display and animation must use cleaned text; source demo or llm always visible; no silent fallback when upstream fails"]
+}
