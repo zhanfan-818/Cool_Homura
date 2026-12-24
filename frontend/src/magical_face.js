@@ -399,7 +399,7 @@ void main() {
 // Contour in head texture coordinates. A single signed distance drives skin
 // coverage and the inner stroke, so neither can slide under skeletal motion.
 export const jawGuides = {
-  '216x222': [[5,94],[13,129],[22,155],[30,171],[40,185],[58,200],[80,213],[94,220],[116,215],[143,207],[163,197],[176,185],[184,170],[192,147],[208,101]],
+  '216x222': [[5,94],[13,129],[23,154],[31,171],[36,179],[44,187],[58,198.5],[76,210],[93,219.6],[116,214.7],[136,208.5],[151,202],[164,195],[176,185],[181,178],[185,168],[192,147],[208,101]],
   '227x259': [[1,114],[8,162],[19,192],[27,208],[41,222],[65,236],[98,254],[117,248],[146,235],[171,222],[189,207],[196,181],[201,147],[205,112]]
 };
 
@@ -539,6 +539,21 @@ void main(){
         float thin=exp(-abs(x+15.-.035*(p.y-313.))*.75);
         float nape=smoothstep(291.,306.,p.y)*(1.-smoothstep(334.,354.,p.y));
         lock-=nape*(.079*thread+.063*thin);
+        // Continue the original soft reflected light from behind the
+        // cheek to the raised collar. Keep jaw, neck and crossing strands
+        // out of this mesh, including their antialiased borders.
+        float across=smoothstep(507.,535.,p.x)*(1.-smoothstep(553.,582.,p.x));
+        float top=279.+.65*(p.x-525.);
+        float lower=321.+.16*(p.x-522.)-6.*smoothstep(551.,570.,p.x);
+        float along=smoothstep(top-12.,top+16.,p.y)*(1.-smoothstep(lower-5.,lower+32.,p.y));
+        // Continue the vertical fibres under the collar by extending a
+        // clean row. A hard cutoff becomes visible during opposite sway.
+        vec2 coord=vec2(p.x+.044*max(0.,p.y-lower),min(p.y,lower));
+        vec3 dye=texture2D(uPlate,coord/uPlateSize).rgb;
+        float neutral=1.-smoothstep(.026,.052,abs(dye.r-dye.g));
+        neutral*=smoothstep(.23,.30,dye.r)*(1.-smoothstep(.445,.49,dye.r));
+        vec3 tone=mix(lock+vec3(.037,.037,.04),dye,neutral*.81);
+        lock=mix(lock,tone,across*along*.89);
       }
     }
     c.rgb=mix(c.rgb,lock*c.a,amount);
@@ -1354,16 +1369,25 @@ ${lines.join('\n')}
   // The original ink belongs to the jaw. Use its full tonal range
   // inside the moving silhouette, never the adjacent neck or hair.
   if(uSource.z>0. && !standingArt()){
-    float band=(1.-smoothstep(4.,8.,d))*smoothstep(25.,45.,p.x)*(1.-smoothstep(168.,182.,p.x));
-    vec3 ink=original(vUv);
-    vec2 tangent=vec2(1.,mix(.58,-.31,smoothstep(86.,98.,p.x)))/uSource.zw;
-    ink=.46*ink+.27*(original(vUv-tangent)+original(vUv+tangent));
-    // Keep the far jaw fine where it crosses the neck.
-    float far=smoothstep(90.,103.,p.x)*(1.-smoothstep(131.,148.,p.x));
-    ink=mix(ink,max(ink,paper),far*smoothstep(1.6,3.2,d)*.68);
-    float edge=smoothstep(-.16,.84,d)*.95;
-    ink=mix(ink,paper,.39*far*smoothstep(.8,2.2,d));
-    rgb=mix(rgb,ink,edge*band);
+    // Smooth along the painted contour, never across the skin/hair edge.
+    float band=(1.-smoothstep(4.,8.,d))*smoothstep(20.,33.,p.x)*(1.-smoothstep(176.,185.,p.x));
+    float leftSlope=mix(1.21,.54,smoothstep(33.,78.,p.x));
+    float rightSlope=mix(-.23,-.88,smoothstep(112.,180.,p.x));
+    vec2 tangent=normalize(vec2(1.,mix(leftSlope,rightSlope,smoothstep(89.,97.,p.x))))/uSource.zw;
+    vec3 ink=.54*original(vUv)+.23*(original(vUv-tangent)+original(vUv+tangent));
+    // Where the jaw crosses skin, retain the thin brown outline. Keep a
+    // continuous dark edge even if an antialiased sample is nearly white.
+    float neck=smoothstep(74.,88.,p.x)*(1.-smoothstep(137.,151.,p.x));
+    vec3 rim=mix(vec3(.233,.179,.209),vec3(.399,.273,.273),neck);
+    float edge=1.-smoothstep(.55,2.15,d);
+    ink=min(ink,mix(vec3(1.),rim,edge*.91));
+    float matte=smoothstep(1.1,3.55,d);
+    ink=mix(ink,min(ink,paper),matte*.29);
+    // Filter block highlights across the narrow chin band during oblique turns.
+    float chin=smoothstep(78.,91.,p.x)*(1.-smoothstep(132.,152.,p.x));
+    ink=mix(ink,mix(rim,paper,smoothstep(.45,3.4,d)),chin*.23);
+    ink=min(ink,paper+vec3(.002));
+    rgb=mix(rgb,ink,band);
   }
   gl_FragColor=mix(src,vec4(rgb*a,a),weight);
 }
@@ -2164,9 +2188,12 @@ void main(){
   skin-=vec3(.036,.071,.063)*smoothstep(69.,75.,p.y-.46*max(p.x-68.,0.))*root;
   float nail=segment(p,vec2(75.,72.),vec2(80.4,75.4),1.2,.38);
   skin=mix(skin,vec3(1.,.829,.817),1.-smoothstep(-.6,.55,nail));
-  float line=smoothstep(-1.3,-.17,dist);
-  vec3 pigment=mix(skin,vec3(.51,.305,.30),line*.78);
-  float cover=(1.-smoothstep(-.26,.65,dist))*root;
+  // Feather the tucked little finger to match the painted fingers above it.
+  float joint=exp(-abs(p.x-64.-.31*(p.y-68.))*.9)*smoothstep(66.,72.,p.y);
+  skin-=vec3(.073,.115,.102)*joint;
+  float line=smoothstep(-1.44,.06,dist);
+  vec3 pigment=mix(skin,vec3(.49,.30,.30),line*.74);
+  float cover=(1.-smoothstep(-.47,.95,dist))*root;
   c.rgb*=1.-.135*root*smoothstep(68.,74.,p.y)*(1.-smoothstep(.0,3.5,dist));
   // Let the thumb sit on the far side of the captured hair.
   // Coordinates below share the strand arcs, offset by the two layer origins.
@@ -2228,9 +2255,25 @@ void main(){
     float contact=smoothstep(71.,79.,p.x)*(1.-smoothstep(101.,109.,p.x))
                   *smoothstep(88.,95.,p.y)*(1.-smoothstep(109.,121.,p.y));
     c=mix(c,ref,contact);
+    // Follow the curved base of the thumb down to the cuff. Keep the
+    // rear lock on its own mesh where the old straight wrist was exposed.
+    float u=p.y-121.;
+    float side=88.2-.42*u-.026*u*u;
+    side=mix(side,56.-.61*(p.y-145.),smoothstep(139.,146.,p.y));
+    float border=smoothstep(116.,126.,p.y)*(1.-smoothstep(151.,161.,p.y));
+    float rim=1.-smoothstep(-1.,1.6,p.x-side);
+    c.rgb=mix(c.rgb,ref.rgb*c.a,border*smoothstep(side-8.,side-2.,p.x));
+    c*=mix(1.,rim,border);
+    // The bending finger casts a short soft shadow over the captured strand.
+    float under=smoothstep(68.,73.,p.x)*smoothstep(73.,77.,p.y);
+    float shadow=(1.-smoothstep(-.6,3.4,dist))*under;
+    c.rgb*=1.-.24*shadow;
     float knuckle=smoothstep(5.,18.,p.x)*(1.-smoothstep(56.,68.,p.x));
     knuckle*=smoothstep(22.,39.,p.y)*(1.-smoothstep(81.,99.,p.y));
     c=mix(c,ref,knuckle);
+    float pad=smoothstep(13.,32.,p.x)*(1.-smoothstep(61.,79.,p.x));
+    pad*=smoothstep(74.,83.,p.y)*(1.-smoothstep(130.,140.,p.y));
+    c=mix(c,ref,pad*smoothstep(.72,.87,ref.r));
     float fold=smoothstep(54.,72.,p.x);
     pigment=mix(pigment,ref.rgb,.65*edge*(1.-fold*.85));
   }
