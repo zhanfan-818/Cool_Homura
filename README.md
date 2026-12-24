@@ -6,6 +6,8 @@
 
 ![本地演示实拍，左侧是撩发立绘，右侧是以普通路人身份发起的对话](docs/preview.png)
 
+**[v1.1.2 发丝纹理对照](docs/tuck-ink.png)**　加载画面与动态立绘共用指间的发丝和阴影。原始 PNG 保持不变。
+
 **[v1.1.1 撩发细节对照](docs/pinch.png)**　转头时，指尖和夹住的发丝一起移动，发尾仍可独立摆动。
 
 **v1.1.0 立绘对照**　[撩发](docs/magical_flip-compare.png) · [站姿](docs/magical-compare.png)

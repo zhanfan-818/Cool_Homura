@@ -57,9 +57,15 @@ test('Both portraits sample their own native coordinates and tolerate a missing 
       [id, { valid: true, width: box.w, height: box.h }]));
     const { width, height } = spec.canvas;
     const plate = { valid: true, width, height };
+    const ink = { valid: true, width: 112, height: 208 };
+    if (name === 'magical_flip') textures.set('tuckInk', ink);
     for (const reference of [false, true]) {
       if (reference) textures.set('originalPlate', plate);
       const layers = buildMagicalLayers(pixi, spec, textures);
+      const attached = layers.filter(l => l.shader?.uniforms?.uInkEnabled);
+      const expected = reference && name === 'magical_flip' ? ['hand_l', 'sidelock_l'] : [];
+      assert.deepEqual(attached.map(l => l.role).sort(), expected);
+      for (const layer of attached) assert.equal(layer.shader.uniforms.uTuckInk, ink);
       for (const role of ['head_base', 'iris_l', 'upper_lash_r', 'sidelock_l', 'backhair_c',
         'torso_blouse', 'mouth_closed', 'hair_crown', 'bow_l']) {
         const layer = layers.find(l => l.role === role);

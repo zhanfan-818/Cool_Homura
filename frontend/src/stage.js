@@ -153,6 +153,25 @@ export function createStage(options) {
   const host = opts.host;
   const canvas = opts.canvas;
   const referenceImg = opts.referenceImg;
+  let tuckInk;
+  function getTuckInk(PIXI) {
+    if (tuckInk) return tuckInk;
+    const art = host.querySelector('#tuck-ink');
+    if (!art || !window.Path2D) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 112;
+    canvas.height = 208;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.translate(-424, -116);
+    for (const path of art.querySelectorAll('path')) {
+      ctx.globalAlpha = Number(path.getAttribute('opacity'));
+      ctx.fillStyle = path.getAttribute('fill');
+      ctx.fill(new Path2D(path.getAttribute('d')));
+    }
+    tuckInk = PIXI.Texture.from(canvas);
+    return tuckInk;
+  }
   const statusEl = opts.statusEl;
   const controller = createController();
 
@@ -458,6 +477,9 @@ export function createStage(options) {
           const {width, height} = nextMagical.spec.canvas;
           if (plate?.valid && plate.width === width && plate.height === height) {
             texturesById.set('originalPlate', plate);
+            if (!disposed && width === 1200 && height === 1800) {
+              texturesById.set('tuckInk', getTuckInk(PIXI));
+            }
           }
           if (disposed) return false;
           // Retry any missing textures once before giving up, so slow public links never render partial layers
@@ -1781,6 +1803,7 @@ export function createStage(options) {
         standaloneTickerFn = null;
         if (detachedModel && !detachedModel.parent) detachedModel.destroy();
         app.ticker.stop();
+        tuckInk?.destroy(true);
         app.destroy(true, { children: true });
       } catch (err) {
         /* 忽略销毁期错误 */

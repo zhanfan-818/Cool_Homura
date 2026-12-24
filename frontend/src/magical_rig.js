@@ -2445,7 +2445,7 @@ export function buildMagicalLayers(PIXI, spec, texturesById) {
     const { x, y, w, h } = def.box;
     const role = def.role;
     const plate=texturesById.get('originalPlate');
-    const detail=plate?{plate,rect:[x,y,w,h]}:null;
+    const detail=plate?{plate,rect:[x,y,w,h],ink:texturesById.get('tuckInk')}:null;
     const tucked=spec.armLMode==='raised_hair_tuck' ? detail : null;
     let shader = null;
 

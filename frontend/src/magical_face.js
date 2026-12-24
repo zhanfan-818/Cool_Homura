@@ -766,6 +766,7 @@ void main(){
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D uSampler;
+${TUCK_INK}
 ${PLATE_GLSL}
 ${STRAND_LIGHT}
 void main(){
@@ -887,8 +888,9 @@ void main(){
     col=mix(col,fibre,window*max(hair,thumb));
 
   }
+  col=tuckInk(col,uSource.xy+p);
   gl_FragColor=strandLight(col,-1.)*(1.-cut*smoothstep(limit-.7,limit+.7,p.x));
-}`,{...plateUniforms(detail,texture),uSampler:texture});
+}`,{...plateUniforms(detail,texture),...inkUniforms(detail,texture),uSampler:texture});
 }
 
 // Remove baked collar fragments from the neck and the displaced skin
@@ -923,6 +925,20 @@ void main(){
 }
 // Sample the source in each mesh's REST coordinates. Never composite a
 // static face over moving eyes, hair, jaw or mouth. Missing plate => native atlas.
+// Premultiplied strand detail in the same rest coordinates as the loading SVG.
+const TUCK_INK = `
+uniform sampler2D uTuckInk;
+uniform float uInkEnabled;
+vec4 tuckInk(vec4 c, vec2 p) {
+  vec2 uv=(p-vec2(424.,116.))/vec2(112.,208.);
+  vec4 ink=texture2D(uTuckInk,uv);
+  float hair=1.-smoothstep(.58,.73,c.r/max(c.a,.001));
+  c.rgb+=uInkEnabled*hair*(ink.rgb*c.a-ink.a*c.rgb);
+  return c;
+}`;
+function inkUniforms(detail,texture){
+  return {uTuckInk:detail?.ink||texture,uInkEnabled:detail?.ink?1:0};
+}
 function plateUniforms(detail,texture){
   return {uPlate:detail?.plate||texture,
     uPlateSize:new Float32Array([detail?.plate.width||1,detail?.plate.height||1]),
@@ -2096,6 +2112,7 @@ export function createTuckHandShader(PIXI,texture,detail){
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D uSampler;
+${TUCK_INK}
 ${PLATE_GLSL}
 float segment(vec2 p,vec2 a,vec2 b,float r,float s){
   vec2 v=b-a;
@@ -2186,6 +2203,7 @@ void main(){
     float fold=smoothstep(54.,72.,p.x);
     pigment=mix(pigment,ref.rgb,.65*edge*(1.-fold*.85));
   }
+  c=tuckInk(c,uSource.xy+p);
   gl_FragColor=mix(c,vec4(pigment,1.),cover);
-}`,{...plateUniforms(detail,texture),uSampler:texture});
+}`,{...plateUniforms(detail,texture),...inkUniforms(detail,texture),uSampler:texture});
 }

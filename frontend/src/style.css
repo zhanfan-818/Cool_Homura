@@ -405,6 +405,7 @@ body {
   transform: translate(-46.083333%, -50%);
 }
 
+#reference-img.is-hidden + #tuck-ink,
 .is-hidden {
   display: none !important;
 }
