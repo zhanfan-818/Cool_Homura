@@ -818,14 +818,14 @@ void main(){
   float t=smoothstep(31.,128.,p.x);
   float width=2.42-1.29*t;
   arc+=1.7*smoothstep(209.,241.,p.y)*(1.-smoothstep(242.,271.,p.y));
-  float tailMask=smoothstep(192.,204.,p.y)*(1.-smoothstep(112.,144.,p.x));
+  float tailMask=smoothstep(192.,204.,p.y)*(1.-smoothstep(99.,122.,p.x));
   vec3 shade=mix(vec3(.37,.31,.38),vec3(.27,.211,.261),smoothstep(.2,width,abs(arc)));
   col=mix(col,vec4(shade,1.),tailMask*(1.-smoothstep(width-.55,width+.65,abs(arc))));
   vec2 second=(p-vec2(120.,191.))/vec2(74.,82.);
   float r=(length(second)-1.)*76.;
   float w=5.6-4.1*t;
   r+=2.6*smoothstep(199.,233.,p.y)*(1.-smoothstep(233.,266.,p.y));
-  float blend=smoothstep(144.,187.,p.y)*(1.-smoothstep(101.,137.,p.x));
+  float blend=smoothstep(144.,187.,p.y)*(1.-smoothstep(98.,123.,p.x));
   vec3 inner=mix(vec3(.48,.406,.466),vec3(.25,.199,.25),smoothstep(w-1.8,w,abs(r)));
   // A tapered wisp stays inside the lifted lock and follows its arc.
   float fibre=exp(-abs(r-.37*w)*1.38)*(1.-smoothstep(.03,.66,t));
@@ -849,22 +849,26 @@ void main(){
     safe*=max(behind,max(outside,below));
     col.rgb=mix(col.rgb,ref*col.a,.94*safe);
   }
-  // Two fine ends fall past the main lock onto the left shoulder.
-  // Keep them on the moving lock, not printed onto the cape.
-  if(uSource.z>0. && p.y>239.){
-    float y=p.y-280.;
-    float outer=70.65+.488*y+.0025*y*y;
-    float innerEdge=80.6+.38*y+.0023*y*y-1.9*smoothstep(3.,39.,y);
-    float taper=smoothstep(243.,273.,p.y)*(1.-smoothstep(283.,312.,p.y));
-    float distanceToTip=min(abs(p.x-outer),abs(p.x-innerEdge));
-    float tail=1.-smoothstep(.37*taper,1.36*taper+.44,distanceToTip);
-    vec3 tone=mix(vec3(.295,.224,.279),vec3(.417,.341,.401),smoothstep(254.,291.,p.y));
-    // Recover variations in the strand's pigment inside the traced
-    // contour only. The moving shoulder and white trim stay separate.
-    vec3 paint=original(vUv);
-    float dye=smoothstep(.256,.354,paint.r)*(1.-smoothstep(.511,.608,paint.r));
-    tone=mix(tone,paint,dye*.8);
-    col=mix(col,vec4(tone,1.),tail*taper*.54);
+  // The flyaway separates from the pinched lock, then curls back
+  // toward its tip. Keep it inside the arc instead of crossing the cape.
+  if(uSource.z>0. && p.y>204.){
+    float phase=smoothstep(38.,118.,p.x);
+    float spread=sin(3.141593*phase)*smoothstep(53.,73.,p.x);
+    float split=abs(arc-1.45-3.7*spread);
+    float whisker=(1.-smoothstep(.19,.97,split))*spread;
+    col=mix(col,vec4(.248,.192,.252,1.),.73*whisker);
+    // Feather the two inner edges into the original dark lock.
+    float shade=exp(-abs(r+.36*w)*.76)*smoothstep(231.,248.,p.y)
+                *(1.-smoothstep(80.,130.,p.x));
+    col.rgb-=.045*shade*col.a;
+    // Two very fine tapered tips visible below the curl in the reference.
+    // Split them at the tangent so neither can appear as a floating stroke.
+    float v=p.y-240.;
+    float vx=42.+.78*v-.0042*v*v;
+    float width=1.-smoothstep(16.,60.,v);
+    float tips=min(abs(p.x-vx),abs(p.x-vx-9.+.07*v));
+    float tipMask=(1.-smoothstep(.3*width,.93+.28*width,tips))*width*smoothstep(0.,15.,v);
+    col=mix(col,vec4(.275,.217,.277,1.),tipMask*.58);
   }
   float cheek=82.75+.16*(p.y-143.)+.0011*pow(abs(p.y-159.),2.);
   float smoothEdge=smoothstep(139.,151.,p.y)*(1.-smoothstep(180.,195.,p.y));
@@ -1104,6 +1108,11 @@ void main(){
     c.rgb=mix(c.rgb,dye*c.a,max(safe*line,cloth*edge));
   }
   if(uSource.z==327.){
+    // The piping starts inside the cape, not in the hair exposed on roll.
+    if(left){
+      float seam=1.-smoothstep(4.,10.,abs(dx));
+      c*=mix(1.,smoothstep(10.,15.,p.y-.32*dx),seam);
+    }
     // Reuse woven edging, but never paint the free ends of the tie into it.
     vec3 cloth=original(vUv);
     // The two unobstructed shoulder panels travel with the cape mesh.
@@ -1161,6 +1170,18 @@ void main(){
       // contains the stationary collar edge, which would turn with the neck.
       vec3 paint=original(vec2(clamp(vUv.x,.29,.80),.392));
       c.rgb=mix(c.rgb,paint*c.a,throat*.47);
+      // Restore the soft side contour and reflected shadow beneath the chin.
+      float edge=min(x-11.,uSource.z-x-1.);
+      float line=(1.-smoothstep(.1,2.7,edge))*throat;
+      float falloff=(1.-smoothstep(0.,8.,edge))*throat;
+      c.rgb=mix(c.rgb,vec3(.38,.255,.292)*c.a,.69*line);
+      c.rgb-=vec3(.058,.071,.067)*falloff*c.a;
+      vec3 grain=original(vUv);
+      float skinTone=smoothstep(.81,.94,grain.r)*smoothstep(.063,.13,grain.r-grain.g);
+      float clean=smoothstep(309.,315.,277.+vUv.y*105.)*(1.-smoothstep(321.,326.,277.+vUv.y*105.));
+      // Keep paper highlights and white piping out of the moving neck.
+      vec3 tint=clamp(grain-paint,vec3(-.035),vec3(.025));
+      c.rgb+=tint*c.a*clean*skinTone*smoothstep(1.,6.,edge)*.68;
     }
   }else{
       // Rebuild only the raised collar in blouse coordinates. Both atlases
@@ -1417,6 +1438,11 @@ void main() {
     float lower=mix(1.16+.10*uu,1.3,smoothstep(.0,.42,shut));
     if(uSource.z>0.)lower+=.046*(1.-smoothstep(.04,.34,shut));
     botMask*=1.-smoothstep(lower-.11,lower+.09,yy);
+  }
+  // At the last stage of a blink the painted iris must vanish together
+  // with the sclera, before the thin closed lash replaces the open stroke.
+  if(uPlateSize.x==1200. && uPlateSize.y==1800.){
+    closeFade*=1.-smoothstep(.59,.815,shut);
   }
   float lidMask = topMask * botMask * closeFade;
 
@@ -2196,7 +2222,12 @@ void main(){
                *smoothstep(8.,16.,p.y)*(1.-smoothstep(91.,111.,p.y));
     c=mix(c,ref,pinch);
     float palm=smoothstep(68.,84.,p.y)*(1.-smoothstep(138.,156.,p.y));
-    c.rgb=mix(c.rgb,ref.rgb*c.a,.70*palm*smoothstep(.69,.87,ref.r));
+    c.rgb=mix(c.rgb,ref.rgb*c.a,.96*palm*smoothstep(.67,.85,ref.r));
+    // Retain the shadow where the fine lock meets the palm. Stop before
+    // the free tip so it can lift off the hand without a second outline.
+    float contact=smoothstep(71.,79.,p.x)*(1.-smoothstep(101.,109.,p.x))
+                  *smoothstep(88.,95.,p.y)*(1.-smoothstep(109.,121.,p.y));
+    c=mix(c,ref,contact);
     float knuckle=smoothstep(5.,18.,p.x)*(1.-smoothstep(56.,68.,p.x));
     knuckle*=smoothstep(22.,39.,p.y)*(1.-smoothstep(81.,99.,p.y));
     c=mix(c,ref,knuckle);

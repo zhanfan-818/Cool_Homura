@@ -2118,6 +2118,13 @@ export function createMagicalRig(rawSpec) {
       const botY = box.y + box.h;
       const phaseOff = role === 'bangs_c' ? 0 : role === 'bangs_l' ? -0.7 : 0.7;
 
+      // The two fine tips over the far eye meet the upper lash at rest.
+      // Match its projection during turns, without inheriting blink travel.
+      const overEye = role === 'bangs_r' && box.x === 617 && box.w === 75;
+      const lashDepth = spec.byRole.get('upper_lash_r')?.depth ?? targetDepth;
+      const eyeX = spec.eyes.right.cx;
+      const eyeScale = clamp(1 - yawNorm * .085 - Math.abs(yawNorm) * .05, .78, 1.06);
+
       for (let i = 0; i < n; i++) {
         const rx = restX[i];
         const ry = restY[i];
@@ -2134,8 +2141,14 @@ export function createMagicalRig(rawSpec) {
           : 0;
         const liftY = -Math.abs(sp.x) * 3.2 * sc * w;
 
-        meshOut[i * 2] = _p0.x + swayX + flutter;
-        meshOut[i * 2 + 1] = _p0.y + liftY;
+        const tip = overEye ? smoothstep(137, 201, ry) * (1 - smoothstep(661, 684, rx)) : 0;
+        if (tip > 0) {
+          transformHeadPoint(eyeX + (rx - eyeX) * eyeScale, ry, lashDepth, 1, _p1);
+          _p0.x = lerp(_p0.x, _p1.x, tip * .97);
+          _p0.y = lerp(_p0.y, _p1.y, tip * .97);
+        }
+        meshOut[i * 2] = _p0.x + (swayX + flutter) * (1 - .89 * tip);
+        meshOut[i * 2 + 1] = _p0.y + liftY * (1 - .78 * tip);
       }
       return;
     }

@@ -1164,6 +1164,12 @@ test('Temple contact follows both real face meshes during opposing sway and head
       rig.setPoseOverride({ freezeIdle: true, freezePhysics: true, yaw, pitch, roll, hairSway: -yaw / 25 });
       rig.update({}, { elapsedSec: 0, expression: 'neutral' }, 1 / 60);
       if (art === 'magical_flip') {
+        for (const x of [628, 659]) {
+          const tip = sample('bangs_r', x, 206);
+          const lash = sample('upper_lash_r', x, 206);
+          const gap = Math.hypot(tip[0] - lash[0], tip[1] - lash[1]);
+          assert.ok(gap < 2, 'Fringe separated from open lid by ' + gap);
+        }
         for (const [x, y] of [[471, 204], [479, 224], [453, 255], [467, 270]]) {
           const hair = sample('sidelock_l', x, y);
           const hand = sample('hand_l', x, y);
