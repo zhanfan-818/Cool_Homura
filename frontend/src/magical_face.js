@@ -464,6 +464,14 @@ void main(){
   // Only fill the solid centre of the nape, including a one-pixel hole
   // at (89,154) in the 309 x 582 portrait. Preserve the outer contour.
   if(abs(vUv.x-.5)<.31 && vUv.y>.13 && vUv.y<.30) c.a=1.;
+  // Extend the hidden nape behind the raised palm. The existing rear
+  // lock travels with the shoulders while the captured hair follows the head.
+  if(uSource.z==309. && vUv.x<.13){
+    vec2 p=vUv*uSource.zw;
+    float edge=4.+.0036*(p.y-107.)*(p.y-107.);
+    float fill=smoothstep(edge,edge+3.,p.x)*smoothstep(49.,78.,p.y)*(1.-smoothstep(139.,173.,p.y));
+    c.a=max(c.a,fill);
+  }
   if(amount>0. && c.a>0.){
     float x=clamp(vUv.x,.12,.87);
     vec3 hair=texture2D(uSampler,vec2(x,.385)).rgb;
@@ -897,6 +905,15 @@ void main(){
     float reach=1.-smoothstep(31.,43.,p.x);
     float loop=reach*(1.-smoothstep(119.,130.,p.y));
     vec4 fibre=texture2D(uPlate,(uSource.xy+p)/uPlateSize);
+    // Reject pale matte specks in the loop, keeping fractional edge coverage.
+    float arcX=8.4+.0068*(p.y-120.)*(p.y-120.);
+    float outside=1.-smoothstep(arcX+3.,arcX+8.,p.x);
+    float pale=smoothstep(.55,.79,fibre.r/max(.001,fibre.a));
+    float guard=smoothstep(51.,63.,p.y)*(1.-smoothstep(119.,128.,p.y));
+    // Remove only pale pixels on the isolated loop, not root highlights.
+    fibre*=1.-pale*outside*guard;
+    fibre.rgb=mix(fibre.rgb,vec3(.396,.343,.392)*fibre.a,
+                  guard*pale*(1.-smoothstep(33.,37.,p.x)));
     col=mix(col,fibre,loop);
     // Restore painted fibres and their narrow skin windows at the shared pinch.
     // Only the moving hand supplies the actual fingers.
@@ -2275,8 +2292,17 @@ void main(){
     pad*=smoothstep(74.,83.,p.y)*(1.-smoothstep(130.,140.,p.y));
     c=mix(c,ref,pad*smoothstep(.72,.87,ref.r));
     float fold=smoothstep(54.,72.,p.x);
-    pigment=mix(pigment,ref.rgb,.65*edge*(1.-fold*.85));
+    // Take a continuous skin sample below the knuckle instead of copying
+    // the gaps and linework of the ring finger over the fifth finger.
+    vec3 base=texture2D(uPlate,(uSource.xy+vec2(p.x,83.+.22*(p.y-67.)))/uPlateSize).rgb;
+    float light=smoothstep(.72,.89,base.r);
+    pigment=mix(pigment,base,.58*light*(1.-fold)*(1.-line));
+    float bend=smoothstep(50.,64.,p.x);
+    pigment=mix(pigment,ref.rgb,.36*edge*(1.-bend));
+    c.rgb*=1.-.056*root*(1.-smoothstep(0.,3.6,dist))*smoothstep(68.,74.,p.y);
   }
+  // Trim low-coverage fringe outside the painted hand only.
+  if(uSource.z>0. && p.x<54.) c*=smoothstep(.13,.64,c.a);
   c=tuckInk(c,uSource.xy+p);
   gl_FragColor=mix(c,vec4(pigment,1.),cover);
 }`,{...plateUniforms(detail,texture),...inkUniforms(detail,texture),uSampler:texture});

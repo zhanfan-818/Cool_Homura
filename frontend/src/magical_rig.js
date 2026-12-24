@@ -352,6 +352,16 @@ export function normalizeRigSpec(rawSpec) {
       const segs = l.segments && l.segments.segsX && l.segments.segsY
         ? { segsX: Math.max(2, Math.floor(l.segments.segsX)), segsY: Math.max(2, Math.floor(l.segments.segsY)) }
         : defaultMeshSegmentsForRole(role);
+      // The pinch crosses two independently triangulated layers. Resolve
+      // its short bend at the thumb without subdividing the entire portrait.
+      if (role === 'hand_l' && box.x === 371 && box.w === 125) {
+        segs.segsX = Math.max(14, segs.segsX);
+        segs.segsY = Math.max(24, segs.segsY);
+      }
+      if (role === 'sidelock_l' && box.x === 427 && box.w === 148) {
+        segs.segsX = Math.max(18, segs.segsX);
+        segs.segsY = Math.max(42, segs.segsY);
+      }
       return {
         id,
         role,
@@ -1624,6 +1634,12 @@ export function createMagicalRig(rawSpec) {
     return out;
   }
 
+  function curlFingers(distance, length, left, breath, toss, scale, point) {
+    const weight = Math.pow(smoothstep(length * .35, length * 1.45, distance), 1.4);
+    point.x += (left ? -1 : 1) * (breath * 1.6 + toss * 5.5) * scale * weight;
+    point.y -= (breath * 1.4 + toss * 3.8) * scale * weight;
+  }
+
   // One projection for both sides of the pinch. The hand resumes its IK
   // trajectory below the knuckles so the wrist stays joined to the cuff.
   function followPinch(rx, ry, x, y, out) {
@@ -1928,9 +1944,11 @@ export function createMagicalRig(rawSpec) {
           }
           // Delicate finger-tip micro-breathing & hair-brush curl (ZERO ambient breeze response!)
           if (Math.abs(b) > 1e-5 || toss > 1e-4) {
-            const tipW = Math.pow(smoothstep(fingerLen * 0.35, fingerLen * 1.45, distFromWrist), 1.4);
-            x += ((isLeft ? -1 : 1) * (b * 1.6 + toss * 5.5) * sc) * tipW;
-            y += (-b * 1.4 - toss * 3.8) * sc * tipW;
+            _p2.x = x;
+            _p2.y = y;
+            curlFingers(distFromWrist, fingerLen, isLeft, b, toss, sc, _p2);
+            x = _p2.x;
+            y = _p2.y;
           }
           if (isLeft && box.x === 371 && box.w === 125) {
             // Carry the pinch with the temple, releasing across the palm to the IK wrist.
@@ -2164,6 +2182,10 @@ export function createMagicalRig(rawSpec) {
       const topY = box.y;
       const botY = box.y + box.h;
 
+      const tucked = isLeft && spec.armLMode === 'raised_hair_tuck' && box.w === 148;
+      const fingerLength = tucked
+        ? Math.max(30, Math.hypot(armL.hd.x-armL.wr.x, armL.hd.y-armL.wr.y)) : 0;
+
       for (let i = 0; i < n; i++) {
         const rx = restX[i];
         const ry = restY[i];
@@ -2189,12 +2211,16 @@ export function createMagicalRig(rawSpec) {
         const liftY = (isLeft ? -1 : 1) * spMid.x * 4.0 * sc * wTip;
 
         let grip=0;
-        if(isLeft && spec.armLMode==='raised_hair_tuck' && box.w===148){
+        if (tucked) {
           // Same hand transform in the pinch zone, with free roots and tips.
-          grip=smoothstep(30,106,ry-box.y)*(1-smoothstep(203,275,ry-box.y))
-            *(1-smoothstep(56,80,rx-box.x));
-          evalBoneTransform(rx,ry,armL.hand,_p2);
-          followPinch(rx, ry, _p2.x, _p2.y, _p2);
+          grip=smoothstep(30,106,ry-box.y)*(1-smoothstep(225,282,ry-box.y))
+            *(1-smoothstep(59,81,rx-box.x));
+          if (grip > 0) {
+            evalBoneTransform(rx,ry,armL.hand,_p2);
+            const distance = Math.hypot(rx-armL.wr.x, ry-armL.wr.y);
+            curlFingers(distance, fingerLength, true, b, state.hairTossEnv || 0, sc, _p2);
+            followPinch(rx, ry, _p2.x, _p2.y, _p2);
+          }
         }
         meshOut[i * 2] = lerp(_p0.x + swayX + wave,_p2.x,grip);
         meshOut[i * 2 + 1] = lerp(_p0.y + liftY,_p2.y,grip);

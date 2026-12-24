@@ -1203,3 +1203,34 @@ test('Speech brow does not accumulate on top of expression, and shoulder follows
     assert.equal(rig.faceState.mouthOpen, 0);
   }
 });
+
+test('Raised fingertips and hair stay aligned on the actual triangles during a hair toss', () => {
+  const file = new URL('../public/assets/live2d/Cool_Homura/magical_flip/rig_spec.json', import.meta.url);
+  const rig = createMagicalRig(JSON.parse(fs.readFileSync(file, 'utf8')));
+  const layers = buildRuntimeLayers(rig.spec).filter(l => ['hand_l', 'sidelock_l'].includes(l.role));
+  // PIXI PlaneGeometry splits each cell from top right to bottom left.
+  function sample({box, grid, meshOut}, x, y) {
+    const u = (x - box.x) * grid.segsX / box.w;
+    const v = (y - box.y) * grid.segsY / box.h;
+    const i = Math.floor(v) * grid.cols + Math.floor(u);
+    const a = u % 1, b = v % 1, w = grid.cols;
+    return [0, 1].map(k => {
+      const p = j => meshOut[2 * (i + j) + k];
+      return a + b <= 1 ? p(0)*(1-a-b) + p(1)*a + p(w)*b
+        : p(1)*(1-b) + p(w)*(1-a) + p(w+1)*(a+b-1);
+    });
+  }
+  const points = [[478,193],[470,207],[482,218],[464,227],[453,247],[454,262],[459,278],[463,290]];
+  for (let i = 0; i < 240; i++) {
+    const t = i / 60;
+    rig.setPoseOverride({yaw:24*Math.sin(4*t), roll:13*Math.cos(5*t), pitch:14*Math.sin(3*t), hairSway:Math.sin(6*t), breeze:.6});
+    const gesture = {type:'hair_toss', durationSec:1.25, startSec:Math.floor(t/1.25)*1.25, intensity:1};
+    rig.update({ParamBreath:.5+.4*Math.sin(t*4)}, {elapsedSec:t, expression:'neutral', gesture}, 1/60);
+    for (const l of layers) rig.deformLayer(l, l.meshOut);
+    for (const pt of points) {
+      const [a,b] = layers.map(l => sample(l,...pt));
+      const gap = Math.hypot(a[0]-b[0], a[1]-b[1]);
+      assert.ok(gap < .5, 'Grip slip at ' + pt + ' on frame ' + i + ' = ' + gap);
+    }
+  }
+});
